@@ -2,7 +2,7 @@
 
 Data: 2026-11-12
 Branch: fix/reduzir-espera-nuvem
-Commit: (preencher após git commit)
+Commit: e35062c93e099628ffc8d1f3419f2bda406412d1
 Deploy produção / merge main / DK_BC_CUTOVER=1: NÃO
 
 ================================================================================
