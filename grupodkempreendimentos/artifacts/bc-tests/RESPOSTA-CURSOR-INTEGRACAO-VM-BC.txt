@@ -1,4 +1,4 @@
-RESPOSTA CURSOR — INTEGRAÇÃO DAS VMs EXISTENTES COM BC A–J
+﻿RESPOSTA CURSOR — INTEGRAÇÃO DAS VMs EXISTENTES COM BC A–J
 
 | Colaborador | VM original | Letra BC | Situação |
 |---|---|---|---|
@@ -34,7 +34,8 @@ RESPOSTA CURSOR — INTEGRAÇÃO DAS VMs EXISTENTES COM BC A–J
     - Backup: dump 20.847.622 B; SHA-256=459b1ca4d7261437a3516fcdb3bb92697c4a045b8a0445d74e268401679bfca2
     - PostgreSQL oficial: schema/funções/auditoria aplicados; colaborador_ref permanece NULL em A–J
     - Branch: fix/reduzir-espera-nuvem
-    - Commit: (preencher após commit)
+    - Commit: 03ef2b1b6d7c25d5e6081c068f419c4e52229a07
     - Sem deploy, sem merge main, sem worker, sem espelhamento operacional Redis→PG
 
 PEDIDO AO PROPRIETÁRIO: devolver a tabela com a letra A–J escolhida por colaborador para efetivação segura via dk_bc_vm_vincular_colaborador.
+
