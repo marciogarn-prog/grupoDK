@@ -5,7 +5,7 @@
  */
 const { applyApiCors, enforceRateLimit, requireLiveSession, onlyDigits } = require("../lib/dk-portal-auth.cjs");
 const vm = require("../lib/dk-maquina-virtual.cjs");
-const { listarStatusMenuBc } = require("../lib/dk-bc-vm-status-menu.cjs");
+const { listarStatusMenuBc, maskCpf } = require("../lib/dk-bc-vm-status-menu.cjs");
 
 function parseBody(req) {
   let body = req.body;
@@ -52,6 +52,59 @@ module.exports = async function handler(req, res) {
         const out = await vm.conferirAlinhamento();
         return res.status(200).json({ ...out, success: out.ok });
       }
+
+      /* Monitoramento BC do menu — somente leitura; não alinha cluster nem altera contadores. */
+      const bcMenu = String((req.query && req.query["bc-menu"]) || (req.query && req.query.bc_menu) || "") === "1";
+      if (bcMenu) {
+        if (!isOwner(gate) && !isCron) return res.status(403).json({ ok: false, reason: "forbidden" });
+        const bcStatus = await listarStatusMenuBc();
+        if (!bcStatus.ok) {
+          return res.status(200).json({
+            ok: false,
+            success: false,
+            readOnly: true,
+            reason: bcStatus.reason || "nao_verificavel",
+            bc_central: null,
+            maquinas: [],
+            situacao_sync: "nao_verificavel",
+          });
+        }
+        const metas = await vm.listarMetas();
+        const nomeByCpf = new Map();
+        for (const m of metas || []) {
+          const dig = onlyDigits(m.cpf).slice(0, 11);
+          if (dig.length === 11) nomeByCpf.set(dig, String(m.nome || "").trim());
+        }
+        const maquinas = (bcStatus.items || []).map((item) => {
+          const dig = onlyDigits(item.colaborador_ref).slice(0, 11);
+          return {
+            prefixo: item.prefixo,
+            vm_id: item.vm_id,
+            cpf_mask: item.colaborador_cpf_mask || maskCpf(dig),
+            nome: nomeByCpf.get(dig) || "",
+            bc: {
+              prefixo: item.prefixo,
+              vm_id: item.vm_id,
+              configurada: item.configurada,
+              last_bc_no: item.last_bc_no,
+              last_bc_codigo: item.last_bc_codigo,
+              bc_central_no: item.bc_central_no,
+              bc_central_codigo: item.bc_central_codigo,
+              situacao_sync: item.situacao_sync,
+            },
+          };
+        });
+        return res.status(200).json({
+          ok: true,
+          success: true,
+          readOnly: true,
+          total: maquinas.length,
+          bc_central: bcStatus.central || null,
+          bc_status_ok: true,
+          maquinas,
+        });
+      }
+
       const lista = String((req.query && req.query.lista) || "") === "1";
       if (lista) {
         if (!isOwner(gate) && !isCron) return res.status(403).json({ ok: false, reason: "forbidden" });
@@ -77,7 +130,7 @@ module.exports = async function handler(req, res) {
             last_bc_codigo: null,
             bc_central_no: bcStatus.central ? bcStatus.central.last_bc_no : null,
             bc_central_codigo: bcStatus.central ? bcStatus.central.last_bc_codigo : null,
-            situacao_sync: "nao_configurada",
+            situacao_sync: bcStatus.ok ? "nao_configurada" : "nao_verificavel",
           };
           maquinas.push({ ...m, resumo, bc });
         }

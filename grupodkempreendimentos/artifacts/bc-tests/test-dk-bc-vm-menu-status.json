@@ -1,0 +1,93 @@
+{
+  "at": "2026-11-12T17:06:15.506Z",
+  "passed": 24,
+  "total": 24,
+  "failed": [],
+  "central": {
+    "last_bc_no": 3648,
+    "last_bc_codigo": "X003648BC003648"
+  },
+  "vms": [
+    {
+      "prefixo": "A",
+      "situacao_sync": "nao_configurada",
+      "last_bc_no": 0,
+      "last_bc_codigo": null,
+      "tem_escopo": false,
+      "bootstrap_done": false
+    },
+    {
+      "prefixo": "B",
+      "situacao_sync": "nao_configurada",
+      "last_bc_no": 0,
+      "last_bc_codigo": null,
+      "tem_escopo": false,
+      "bootstrap_done": false
+    },
+    {
+      "prefixo": "C",
+      "situacao_sync": "nao_configurada",
+      "last_bc_no": 0,
+      "last_bc_codigo": null,
+      "tem_escopo": false,
+      "bootstrap_done": false
+    },
+    {
+      "prefixo": "D",
+      "situacao_sync": "nao_configurada",
+      "last_bc_no": 0,
+      "last_bc_codigo": null,
+      "tem_escopo": false,
+      "bootstrap_done": false
+    },
+    {
+      "prefixo": "E",
+      "situacao_sync": "nao_configurada",
+      "last_bc_no": 0,
+      "last_bc_codigo": null,
+      "tem_escopo": false,
+      "bootstrap_done": false
+    },
+    {
+      "prefixo": "F",
+      "situacao_sync": "nao_configurada",
+      "last_bc_no": 0,
+      "last_bc_codigo": null,
+      "tem_escopo": false,
+      "bootstrap_done": false
+    },
+    {
+      "prefixo": "G",
+      "situacao_sync": "nao_configurada",
+      "last_bc_no": 0,
+      "last_bc_codigo": null,
+      "tem_escopo": false,
+      "bootstrap_done": false
+    },
+    {
+      "prefixo": "H",
+      "situacao_sync": "nao_configurada",
+      "last_bc_no": 0,
+      "last_bc_codigo": null,
+      "tem_escopo": false,
+      "bootstrap_done": false
+    },
+    {
+      "prefixo": "I",
+      "situacao_sync": "nao_configurada",
+      "last_bc_no": 0,
+      "last_bc_codigo": null,
+      "tem_escopo": false,
+      "bootstrap_done": false
+    },
+    {
+      "prefixo": "J",
+      "situacao_sync": "nao_configurada",
+      "last_bc_no": 0,
+      "last_bc_codigo": null,
+      "tem_escopo": false,
+      "bootstrap_done": false
+    }
+  ],
+  "sql_fn_counts": ""
+}

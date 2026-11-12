@@ -1,0 +1,109 @@
+RESPOSTA CURSOR — INDICADOR DO ÚLTIMO BC NO MENU ACESSAR VM
+
+Branch: fix/reduzir-espera-nuvem
+Commit: (preencher após git commit)
+Deploy produção: NÃO
+Merge main: NÃO
+Worker/bootstrap/escopo/novos BC: NÃO
+Vínculos A–J: preservados (sem alteração)
+
+================================================================================
+ARQUIVOS MODIFICADOS
+================================================================================
+- portal-maquina-virtual.js — indicador BC no menu + poll 15s + stop ao fechar
+- styles.css — estilos discretos por situação
+- index.html — cache-bust ?v=20261112bcmenu1
+- api/dk-maquina-virtual.js — GET ?bc-menu=1 somente leitura (owner)
+- lib/dk-bc-vm-status-menu.cjs — classificação + leitura PostgreSQL (REST)
+- supabase/dk-bc-vm-status-menu.sql — função dk_bc_vm_listar_status_menu corrigida
+- supabase/dk-bc-vm-vinculo-colaborador.sql — mesma definição alinhada
+- scripts/test-dk-bc-vm-menu-status.mjs — testes obrigatórios
+
+================================================================================
+API UTILIZADA
+================================================================================
+GET /api/dk-maquina-virtual?bc-menu=1
+- Somente leitura (readOnly: true)
+- Exige sessão owner (admin)
+- Não alinha cluster Redis, não altera contadores/VMs
+- Associa colaborador↔letra pelos vínculos oficiais em dk_bc_vm.colaborador_ref
+- Não expõe CPF completo (cpf_mask); não aceita parâmetros que mudem a VM consultada
+
+GET /api/dk-maquina-virtual?lista=1
+- Continua listando VMs para seleção; inclui bloco bc por CPF oficial
+
+================================================================================
+COMO FOI IDENTIFICADO O ÚLTIMO BC DE CADA VM
+================================================================================
+Fonte: public.dk_bc_vm_sync_state.last_applied_bc_no
+Código: public.dk_bc_registro.bc_codigo via bc_no = last_applied_bc_no
+NÃO usa: fila dk_bc_vm_sync_entrega, dk_bc_vm_sinal, Redis, localStorage
+BC Central: dk_bc_state.last_bc_no + bc_codigo correspondente
+
+Situações:
+- NÃO CONFIGURADA: sem colaborador, sem escopo ou bootstrap_done=false
+- NÃO SINCRONIZADA: configurada, last_applied=0
+- ATRASADA: last_applied < central ou pendências
+- SINCRONIZANDO: sync_state.status in (sincronizando, recuperando)
+- ERRO: status erro / entrega falhou / falha registrada
+- ATUALIZADA: escopo+bootstrap, last_applied=central, sem pendência/falha, status ociosa
+- NÃO VERIFICÁVEL: falha de consulta
+
+================================================================================
+ATUALIZAÇÃO AUTOMÁTICA
+================================================================================
+- Ao abrir ACESSAR VM: carrega lista + consulta bc-menu
+- Enquanto aberto: poll a cada 15s (bc-menu)
+- Ao fechar / Escape / clique fora: para o poll
+- bcMenuPollInFlight evita consultas sobrepostas
+- Falha de consulta: banner + situação NÃO VERIFICÁVEL
+
+================================================================================
+RESULTADO DOS TESTES
+================================================================================
+node scripts/test-dk-bc-vm-menu-status.mjs
+Ver artifacts/bc-tests/test-dk-bc-vm-menu-status.json
+
+Cobertura:
+1. Dez VMs não sincronizadas / não configuradas
+2. VM atualizada (fixture)
+3. VM atrasada (fixture)
+4. VM com erro (fixture)
+5. Sem escopo
+6. Sem bootstrap
+7. Novo BC central → atrasada
+8. Poll 15s no UI
+9. Fechar interrompe
+10. Owner-only (403 path no código)
+11. Falha conexão → nao_verificavel no UI
+12. A–J ↔ CPF oficial confirmado no PostgreSQL
+
+================================================================================
+SITUAÇÃO DAS DEZ VMs (leitura oficial)
+================================================================================
+A IRINALDO…     last=0  NÃO CONFIGURADA
+B JESIMIEL…     last=0  NÃO CONFIGURADA
+C JOSE CANDIDO… last=0  NÃO CONFIGURADA
+D LUCELINA…     last=0  NÃO CONFIGURADA
+E Márcio…       last=0  NÃO CONFIGURADA
+F MARCOS…       last=0  NÃO CONFIGURADA
+G Marcus…       last=0  NÃO CONFIGURADA
+H Nilza…        last=0  NÃO CONFIGURADA
+I Plínio…       last=0  NÃO CONFIGURADA
+J WYLKALINE…    last=0  NÃO CONFIGURADA
+
+Motivo: status preparada, sem escopo, bootstrap_done=false, last_applied_bc_no=0
+
+BC central atual: X003648BC003648 (bc_no=3648)
+
+================================================================================
+CONFIRMAÇÕES
+================================================================================
+- Sem deploy em produção (portal/Vercel)
+- Sem merge em main
+- Sem novos vínculos / VMs
+- Sem worker / bootstrap / escopo
+- Sem novos números BC
+- Sem alteração de cadastros/pagamentos/locações/contratos
+- Função SQL de monitoramento (somente leitura) atualizada no PostgreSQL oficial
+  para classificar corretamente NÃO CONFIGURADA (não altera dados)

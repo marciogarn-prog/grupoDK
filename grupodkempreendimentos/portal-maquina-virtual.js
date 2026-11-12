@@ -22,6 +22,9 @@
   let pollTimer = null;
   let trocaTelaTimer = null;
   let listaVmAberta = false;
+  let bcMenuPollTimer = null;
+  let bcMenuPollInFlight = false;
+  let bcMenuCache = { alinhadas: null, sincronizouCluster: false, maquinas: [], bcStatusOk: true, bcCentral: null };
 
   function digitos(v) {
     return String(v ?? "").replace(/\D/g, "").slice(0, 11);
@@ -573,8 +576,15 @@
     return postAcao("garantir-todos", {});
   }
 
+  function pararPollBcMenu() {
+    if (bcMenuPollTimer) clearInterval(bcMenuPollTimer);
+    bcMenuPollTimer = null;
+    bcMenuPollInFlight = false;
+  }
+
   function fecharListaVms() {
     listaVmAberta = false;
+    pararPollBcMenu();
     const lista = document.getElementById("portalAdminAcessarVmLista");
     const btn = document.getElementById("portalAdminAcessarVmBtn");
     if (lista) {
@@ -585,18 +595,65 @@
     if (btn) btn.setAttribute("aria-expanded", "false");
   }
 
-  function renderListaVms(maquinas, alinhadas, sincronizouCluster) {
+  function rotuloSituacaoBc(sit) {
+    switch (String(sit || "")) {
+      case "atualizada":
+        return "ATUALIZADA";
+      case "atrasada":
+        return "ATRASADA";
+      case "sincronizando":
+        return "SINCRONIZANDO";
+      case "erro":
+        return "ERRO";
+      case "nao_sincronizada":
+        return "NÃO SINCRONIZADA";
+      case "nao_configurada":
+        return "NÃO CONFIGURADA";
+      case "nao_verificavel":
+        return "NÃO VERIFICÁVEL";
+      default:
+        return "NÃO VERIFICÁVEL";
+    }
+  }
+
+  function htmlIndicadorBc(bc, bcStatusOk) {
+    const sit = bcStatusOk === false ? "nao_verificavel" : String((bc && bc.situacao_sync) || "nao_configurada");
+    const lastNo = Number(bc && bc.last_bc_no) || 0;
+    const lastCodigo = lastNo > 0 && bc && bc.last_bc_codigo ? String(bc.last_bc_codigo) : "";
+    const central =
+      (bc && bc.bc_central_codigo) ||
+      (bcMenuCache.bcCentral && bcMenuCache.bcCentral.last_bc_codigo) ||
+      "";
+    const ultimoTxt = lastCodigo || "NENHUM";
+    return (
+      `<span class="portal-admin-acessar-vm__bc sit-${escapeHtml(sit)}">` +
+      `<span class="portal-admin-acessar-vm__bc-line">Último BC recebido: <code>${escapeHtml(ultimoTxt)}</code></span>` +
+      `<span class="portal-admin-acessar-vm__bc-line">BC Central: <code>${escapeHtml(central || "—")}</code></span>` +
+      `<span class="portal-admin-acessar-vm__bc-line">Situação: <strong>${escapeHtml(rotuloSituacaoBc(sit))}</strong></span>` +
+      `</span>`
+    );
+  }
+
+  function renderListaVms(maquinas, alinhadas, sincronizouCluster, bcStatusOk) {
     const lista = document.getElementById("portalAdminAcessarVmLista");
     if (!lista) return;
     const fiscal = lerFiscalVm();
     const rows = Array.isArray(maquinas) ? maquinas.slice() : [];
-    rows.sort((a, b) => String(a.nome || a.cpf || "").localeCompare(String(b.nome || b.cpf || ""), "pt-BR"));
+    rows.sort((a, b) => {
+      const la = String((a.bc && a.bc.prefixo) || "");
+      const lb = String((b.bc && b.bc.prefixo) || "");
+      if (la && lb && la !== lb) return la.localeCompare(lb);
+      return String(a.nome || a.cpf || "").localeCompare(String(b.nome || b.cpf || ""), "pt-BR");
+    });
     if (!rows.length) {
       lista.innerHTML = '<div class="portal-admin-acessar-vm__vazio">Nenhuma VM disponível.</div>';
       return;
     }
     let status = "";
-    if (alinhadas === false) {
+    if (bcStatusOk === false) {
+      status =
+        '<div class="portal-admin-acessar-vm__erro">Consulta BC indisponível — situação NÃO VERIFICÁVEL.</div>';
+    } else if (alinhadas === false) {
       status = '<div class="portal-admin-acessar-vm__erro">Atenção: VMs com divergência — a sincronização automática não concluiu.</div>';
     } else if (sincronizouCluster) {
       status = '<div class="portal-admin-acessar-vm__vazio">VMs sincronizadas agora no login/nuvem.</div>';
@@ -615,31 +672,35 @@
           const letra = bc && bc.prefixo ? String(bc.prefixo).toUpperCase() : "";
           const titulo =
             letra && /^[A-J]$/.test(letra) ? `VM-${letra} — ${nome}` : nome;
-          const ultimoBc = (bc && (bc.last_bc_codigo || null)) || (bc && bc.bc_central_codigo) || "";
-          const situacao = String((bc && bc.situacao_sync) || "nao_configurada");
-          const sitLabel =
-            situacao === "atualizada"
-              ? "atualizada"
-              : situacao === "atrasada"
-                ? "atrasada"
-                : situacao === "sincronizando"
-                  ? "sincronizando"
-                  : situacao === "erro"
-                    ? "erro"
-                    : "não configurada";
-          const bcMeta = letra
-            ? ` · BC ${letra}${ultimoBc ? " · " + ultimoBc : ""} · ${sitLabel}`
-            : ` · BC ${sitLabel}`;
-          const meta = `${formatCpfMask(cpf)} · ${manut} manut. activas · ${oficina} oficina própria${bcMeta}`;
+          const meta = `${formatCpfMask(cpf)} · ${manut} manut. activas · ${oficina} oficina própria`;
           const active = fiscal && fiscal.cpf === cpf ? " is-active" : "";
           return (
             `<button type="button" class="portal-admin-acessar-vm__item${active}" role="option" data-vm-cpf="${escapeHtml(cpf)}" data-vm-nome="${escapeHtml(nome)}" data-vm-letra="${escapeHtml(letra)}">` +
-            `<span>${escapeHtml(titulo)}</span>` +
+            `<span class="portal-admin-acessar-vm__item-title">${escapeHtml(titulo)}</span>` +
             `<span class="portal-admin-acessar-vm__item-meta">${escapeHtml(meta)}</span>` +
+            htmlIndicadorBc(bc, bcStatusOk) +
             `</button>`
           );
         })
         .join("");
+  }
+
+  function aplicarBcStatusNasMaquinas(maquinas, bcRows) {
+    const byLetra = new Map();
+    const byCpf = new Map();
+    for (const row of bcRows || []) {
+      const bc = row.bc && typeof row.bc === "object" ? row.bc : row;
+      const letra = String((bc && bc.prefixo) || row.prefixo || "").toUpperCase();
+      if (/^[A-J]$/.test(letra)) byLetra.set(letra, bc);
+      const dig = digitos(row.cpf || (bc && bc.colaborador_ref) || "");
+      if (dig.length === 11) byCpf.set(dig, bc);
+    }
+    return (maquinas || []).map((m) => {
+      const dig = digitos(m.cpf);
+      const letra = m.bc && m.bc.prefixo ? String(m.bc.prefixo).toUpperCase() : "";
+      const bc = (letra && byLetra.get(letra)) || (dig && byCpf.get(dig)) || m.bc || null;
+      return { ...m, bc };
+    });
   }
 
   async function listarVmsNuvem() {
@@ -661,6 +722,76 @@
     }
   }
 
+  async function consultarBcMenuStatus() {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 20000);
+    try {
+      const r = await fetch("/api/dk-maquina-virtual?bc-menu=1&nocache=" + Date.now(), {
+        method: "GET",
+        headers: { ...headers() },
+        signal: ctrl.signal,
+        cache: "no-store",
+      });
+      const data = await r.json().catch(() => ({}));
+      if (r.status === 403) return { ok: false, status: 403, data, forbidden: true };
+      return {
+        ok: Boolean(r.ok && data && (data.ok || data.success)),
+        status: r.status,
+        data,
+      };
+    } catch (e) {
+      return { ok: false, status: 0, data: { reason: "network", error: String(e && e.message ? e.message : e) } };
+    } finally {
+      clearTimeout(t);
+    }
+  }
+
+  async function atualizarBcMenuAberto() {
+    if (!listaVmAberta || bcMenuPollInFlight) return;
+    bcMenuPollInFlight = true;
+    try {
+      const res = await consultarBcMenuStatus();
+      if (!listaVmAberta) return;
+      if (res.forbidden) {
+        const lista = document.getElementById("portalAdminAcessarVmLista");
+        if (lista) {
+          lista.innerHTML =
+            '<div class="portal-admin-acessar-vm__erro">Sem permissão para monitorar o BC das VMs.</div>';
+        }
+        pararPollBcMenu();
+        return;
+      }
+      if (!res.ok) {
+        bcMenuCache.bcStatusOk = false;
+        renderListaVms(
+          bcMenuCache.maquinas,
+          bcMenuCache.alinhadas,
+          bcMenuCache.sincronizouCluster,
+          false
+        );
+        return;
+      }
+      bcMenuCache.bcStatusOk = true;
+      bcMenuCache.bcCentral = res.data.bc_central || null;
+      bcMenuCache.maquinas = aplicarBcStatusNasMaquinas(bcMenuCache.maquinas, res.data.maquinas || []);
+      renderListaVms(
+        bcMenuCache.maquinas,
+        bcMenuCache.alinhadas,
+        bcMenuCache.sincronizouCluster,
+        true
+      );
+    } finally {
+      bcMenuPollInFlight = false;
+    }
+  }
+
+  function iniciarPollBcMenu() {
+    pararPollBcMenu();
+    bcMenuPollTimer = setInterval(() => {
+      atualizarBcMenuAberto().catch((e) => console.warn("[DK VM] bc-menu poll", e));
+    }, 15000);
+  }
+
   async function abrirListaVms() {
     const lista = document.getElementById("portalAdminAcessarVmLista");
     const btn = document.getElementById("portalAdminAcessarVmBtn");
@@ -674,10 +805,26 @@
     if (!listaVmAberta) return;
     if (!res.ok) {
       lista.innerHTML =
-        '<div class="portal-admin-acessar-vm__erro">Não foi possível listar as VMs.</div>';
+        res.status === 403
+          ? '<div class="portal-admin-acessar-vm__erro">Sem permissão para listar as VMs.</div>'
+          : '<div class="portal-admin-acessar-vm__erro">Não foi possível listar as VMs.</div>';
       return;
     }
-    renderListaVms(res.data.maquinas || [], res.data.alinhadas, res.data.sincronizouCluster);
+    bcMenuCache = {
+      alinhadas: res.data.alinhadas,
+      sincronizouCluster: res.data.sincronizouCluster,
+      maquinas: res.data.maquinas || [],
+      bcStatusOk: res.data.bc_status_ok !== false,
+      bcCentral: res.data.bc_central || null,
+    };
+    renderListaVms(
+      bcMenuCache.maquinas,
+      bcMenuCache.alinhadas,
+      bcMenuCache.sincronizouCluster,
+      bcMenuCache.bcStatusOk
+    );
+    iniciarPollBcMenu();
+    atualizarBcMenuAberto().catch(() => {});
   }
 
   async function acessarVmPorCpf(cpf, nome) {

@@ -10127,9 +10127,9 @@ body.portal-body--ceo-barra-permanente #portalAdminBannerLabel {
   top: calc(100% + 0.25rem);
   left: 0;
   z-index: 10050;
-  min-width: 16rem;
-  max-width: min(28rem, 92vw);
-  max-height: min(18rem, 55vh);
+  min-width: 18rem;
+  max-width: min(32rem, 94vw);
+  max-height: min(28rem, 70vh);
   overflow: auto;
   margin: 0;
   padding: 0.25rem;
@@ -10170,12 +10170,70 @@ body.portal-body--ceo-barra-permanente #portalAdminBannerLabel {
   background: #0f766e;
 }
 
+.portal-admin-acessar-vm__item-title {
+  display: block;
+}
+
 .portal-admin-acessar-vm__item-meta {
   display: block;
   margin-top: 0.1rem;
   font-size: 0.62rem;
   font-weight: 500;
   opacity: 0.85;
+}
+
+.portal-admin-acessar-vm__bc {
+  display: block;
+  margin-top: 0.28rem;
+  padding: 0.28rem 0.35rem;
+  border-radius: 4px;
+  border-left: 3px solid #64748b;
+  background: rgba(15, 23, 42, 0.45);
+  font-size: 0.6rem;
+  font-weight: 500;
+  line-height: 1.35;
+  opacity: 0.95;
+}
+
+.portal-admin-acessar-vm__bc-line {
+  display: block;
+}
+
+.portal-admin-acessar-vm__bc code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.58rem;
+  letter-spacing: 0.02em;
+}
+
+.portal-admin-acessar-vm__bc.sit-atualizada {
+  border-left-color: #34d399;
+  color: #bbf7d0;
+}
+
+.portal-admin-acessar-vm__bc.sit-atrasada {
+  border-left-color: #fbbf24;
+  color: #fde68a;
+}
+
+.portal-admin-acessar-vm__bc.sit-sincronizando {
+  border-left-color: #38bdf8;
+  color: #bae6fd;
+}
+
+.portal-admin-acessar-vm__bc.sit-erro {
+  border-left-color: #f87171;
+  color: #fecaca;
+}
+
+.portal-admin-acessar-vm__bc.sit-nao_sincronizada,
+.portal-admin-acessar-vm__bc.sit-nao_configurada {
+  border-left-color: #94a3b8;
+  color: #cbd5e1;
+}
+
+.portal-admin-acessar-vm__bc.sit-nao_verificavel {
+  border-left-color: #fb7185;
+  color: #fecdd3;
 }
 
 .portal-admin-acessar-vm__vazio,
