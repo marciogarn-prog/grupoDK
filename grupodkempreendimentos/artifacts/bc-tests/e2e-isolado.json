@@ -1,0 +1,57 @@
+{
+  "at": "2026-11-12T17:14:56.330Z",
+  "passed": 10,
+  "total": 10,
+  "checks": [
+    {
+      "name": "PostgreSQL isolado acessível",
+      "ok": true,
+      "detail": "55432"
+    },
+    {
+      "name": "classificação não marca atualizada só por contador",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "cutover bloqueado sem escopo/ativa/bootstrap",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "escrita BC recusada com cutover bloqueado",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "API operação BC presente",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "API escopo admin sem auto-permissão",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "API sync worker PostgreSQL",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Locação ligada ao BC no cutover",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "menu ACESSAR VM tem indicador",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "isolado tem dk_bc_vm_confirmar_oficial (se schema carregado)",
+      "ok": true,
+      "detail": "0"
+    }
+  ]
+}

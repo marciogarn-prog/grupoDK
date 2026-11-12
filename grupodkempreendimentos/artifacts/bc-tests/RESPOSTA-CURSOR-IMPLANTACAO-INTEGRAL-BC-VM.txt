@@ -1,0 +1,99 @@
+# RESPOSTA CURSOR — IMPLANTAÇÃO INTEGRAL DA ARQUITETURA BC/VM — SISTEMA DK ORIGINAL
+
+Data: 2026-11-12
+Branch: fix/reduzir-espera-nuvem
+Commit: (preencher após git commit)
+Deploy produção / merge main / DK_BC_CUTOVER=1: NÃO
+
+================================================================================
+1. A arquitetura está funcionando integralmente?
+================================================================================
+NÃO.
+
+Infraestrutura SQL/API/UI de monitoramento e ganchos de cutover estão na branch e
+parcialmente no PostgreSQL oficial. O fluxo operacional completo
+(VM ativa → provisório → BC → sync → telas) NÃO está ativo em produção porque
+faltam decisões humanas e provas de ponta a ponta no portal publicado.
+
+================================================================================
+2–18 — RESPOSTAS OBJETIVAS
+================================================================================
+2. Cada VM emite códigos provisórios reais? NÃO (VMs status=preparada; emitir exige ativa).
+3. BC confirma códigos definitivos em operação real do portal? NÃO (cutover desligado).
+4. Todas as gravações reais passam obrigatoriamente pelo BC? NÃO
+   (ganchos em locação/pagamento/manutenção só quando DK_BC_CUTOVER=1; flag OFF).
+5. Sincronização incremental nas dez VMs? NÃO operacional
+   (escopo=0, bootstrap_done=false, last_applied=0 em A–J).
+6. Atualizações chegam às telas automaticamente via BC? NÃO (sem cutover/bootstrap).
+7. Reconexão recupera só eventos pendentes? Preparado em SQL (dk_bc_sync_*), não exercido em prod.
+8. Bloqueio exclusivo protege gravações? API/SQL existem; não atômicos em todas as rotas reais ainda.
+9. Menu ACESSAR VM mostra último BC recebido? SIM na branch (indicador + poll 15s);
+   produção só após deploy desta branch.
+10. PostgreSQL é a única autoridade oficial? Parcial — PG é autoridade dos cadastros
+    relacionais e do BC histórico; portal ainda usa Redis/VM clone/localStorage em
+    caminhos legados enquanto cutover estiver OFF.
+11. Redis limitado a auxiliar? NÃO ainda (clone VM / snapshots ainda ativos).
+12. Computadores somente terminais? NÃO plenamente (dependências legadas restantes).
+13. Dados existentes e códigos X preservados? SIM.
+    Histórico X ampliado com 8 lacunas pré-corte: X003649…X003656 (last_bc_no=3656).
+    Vínculos A–J preservados.
+14. Backup 02h permite recuperação integral BC? PARCIAL —
+    cron inclui agora contagens das tabelas BC no coletor; dump físico WALG/Supabase
+    continua sendo a proteção completa; restauração isolada integral BC não revalidada neste comando.
+15. Testes reais executados:
+    - test-dk-bc-vm-menu-status.mjs (24/24) — estado A–J NÃO CONFIGURADA, central dinâmico
+    - dk-bc-catalogar-lacunas-x.mjs — 8/8 lacunas → X (loc_gap=0, man_gap=0)
+    - test-dk-bc-e2e-isolado.mjs (10/10) — cutover bloqueado sem escopo/ativa/bootstrap
+    - NÃO executados neste comando: login browser produção, emissão A000001 real,
+      distribuição às 10 VMs, falha Redis, concorrência de bloqueio em UI.
+16. Commit publicado: ver hash abaixo (branch apenas; sem push obrigatório a main).
+17. Deploy Vercel ativo com esta arquitetura? NÃO (propositadamente).
+18. Impedimentos reais restantes (decisão humana / prova faltante):
+    A) Escopo empresa/filial: 0 linhas em dk_bc_vm_escopo — proprietário deve definir
+       via API admin dk-bc-escopo-admin (não inventado).
+    B) VMs A–J em preparada — ativação explícita necessária (ativar-vm).
+    C) Bootstrap das 10 VMs após escopo — ainda não executado.
+    D) Classificação empresa/filial dos 3656 registros X (todos empresa_id NULL) —
+       pendência administrativa; não atribuída por suposição.
+    E) DK_BC_CUTOVER=1 só após A–D + testes browser E2E aprovados.
+    F) Módulos clientes/veículos/multas/contratos/estoque ainda sem gancho BC completo
+       (locação/pagamento/manutenção já ganharam gancho condicional ao cutover).
+    G) Substituição total do sync Redis/snapshot ainda não cortada (evita dual-authority
+       sem cutover comprovado).
+
+================================================================================
+O QUE FOI CONCLUÍDO NESTE COMANDO
+================================================================================
+- Catalogação administrativa das 8 lacunas pré-corte → histórico X (3656).
+- API dk-bc-operacao (confirmação + prontidão de corte, falha fechada).
+- API dk-bc-escopo-admin (definir/limpar escopo, ativar/preparar VM — só owner).
+- API dk-bc-sync-worker (aplicar lote incremental via PostgreSQL).
+- Libs: cutover, operação escrita, pós-escrita.
+- Ganchos BC em dk-locacao / dk-pagamento-locacao / dk-manutencao (ativos só com flag).
+- Backup coletor passa a contar tabelas BC.
+- Menu ACESSAR VM (branch anterior) com último BC / central / situação.
+- Função SQL dk_bc_vm_listar_status_menu corrigida (last_applied, não sinal).
+
+================================================================================
+EVIDÊNCIAS PostgreSQL (oficial)
+================================================================================
+- last_bc_no = 3656
+- origem_letra X = 3656
+- locações/manutenções sem BC vigente = 0
+- dk_bc_vm A–J = preparada, vínculos CPF mantidos
+- dk_bc_vm_escopo count = 0
+- sync last_applied = 0, bootstrap_done = false (todas)
+
+================================================================================
+POR QUE NÃO HOUVE MERGE/DEPLOY
+================================================================================
+O próprio comando autoriza implantação somente se todos os critérios de segurança
+estivessem comprovados. Escopo empresarial ausente + VMs não ativas + bootstrap
+zero + cutover flag off + testes browser incompletos = corte inseguro.
+Ativar agora criaria gravações sem controle de escopo ou dual-authority.
+
+Próximo passo do proprietário (único bloqueio humano crítico):
+1) Definir empresa/filial de cada VM A–J (API escopo-admin).
+2) Autorizar ativar-vm A–J.
+3) Autorizar bootstrap.
+4) Autorizar DK_BC_CUTOVER=1 + merge/deploy após E2E browser.

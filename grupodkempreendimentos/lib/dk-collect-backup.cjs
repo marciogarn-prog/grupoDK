@@ -131,6 +131,12 @@ const PG_OFICIAL_TABELAS = [
   { key: "dk_events", path: "dk_events", select: "seq,audit_no", countExact: true },
   { key: "dk_audit_state", path: "dk_audit_state", select: "*", countExact: false },
   { key: "dk_mutation_receipt", path: "dk_mutation_receipt", select: "operation_id", countExact: true },
+  { key: "dk_bc_registro", path: "dk_bc_registro", select: "bc_id,bc_no", countExact: true },
+  { key: "dk_bc_state", path: "dk_bc_state", select: "id,last_bc_no", countExact: false },
+  { key: "dk_bc_vm", path: "dk_bc_vm", select: "prefixo,status", countExact: true },
+  { key: "dk_bc_vm_sync_state", path: "dk_bc_vm_sync_state", select: "prefixo,last_applied_bc_no", countExact: true },
+  { key: "dk_bc_vm_escopo", path: "dk_bc_vm_escopo", select: "prefixo,empresa_id", countExact: true },
+  { key: "dk_bc_operacao", path: "dk_bc_operacao", select: "operation_id", countExact: true },
 ];
 
 async function fetchPgTableMeta(base, key, table) {

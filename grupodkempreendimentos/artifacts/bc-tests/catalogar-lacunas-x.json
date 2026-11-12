@@ -1,0 +1,68 @@
+{
+  "at": "2026-11-12T17:14:46.340Z",
+  "before": {
+    "last": "3648",
+    "x": "3648",
+    "locGap": [
+      "36dc00de-f07c-45f7-90d8-89c335036bb4",
+      "3b003652-02b6-483d-8e61-b4467c9dd978",
+      "694749e8-0d07-4846-bf09-d25ac70af859",
+      "bcb48827-983a-4b33-8d3d-56e2061b141a",
+      "cf2af903-0d18-4538-9806-17c40dd336a4",
+      "ee1281c6-0333-4074-ab18-48a7acc618dd",
+      "f4d4e501-145c-4e06-a4dc-36b56c300519"
+    ],
+    "manGap": [
+      "rapida:MR-1794435483133-orb324"
+    ]
+  },
+  "results": [
+    {
+      "tipo": "locacao",
+      "id": "36dc00de-f07c-45f7-90d8-89c335036bb4",
+      "line": "true|3649|X003649BC003649|false|"
+    },
+    {
+      "tipo": "locacao",
+      "id": "3b003652-02b6-483d-8e61-b4467c9dd978",
+      "line": "true|3650|X003650BC003650|false|"
+    },
+    {
+      "tipo": "locacao",
+      "id": "694749e8-0d07-4846-bf09-d25ac70af859",
+      "line": "true|3651|X003651BC003651|false|"
+    },
+    {
+      "tipo": "locacao",
+      "id": "bcb48827-983a-4b33-8d3d-56e2061b141a",
+      "line": "true|3652|X003652BC003652|false|"
+    },
+    {
+      "tipo": "locacao",
+      "id": "cf2af903-0d18-4538-9806-17c40dd336a4",
+      "line": "true|3653|X003653BC003653|false|"
+    },
+    {
+      "tipo": "locacao",
+      "id": "ee1281c6-0333-4074-ab18-48a7acc618dd",
+      "line": "true|3654|X003654BC003654|false|"
+    },
+    {
+      "tipo": "locacao",
+      "id": "f4d4e501-145c-4e06-a4dc-36b56c300519",
+      "line": "true|3655|X003655BC003655|false|"
+    },
+    {
+      "tipo": "manutencao",
+      "id": "rapida:MR-1794435483133-orb324",
+      "line": "true|3656|X003656BC003656|false|"
+    }
+  ],
+  "after": {
+    "last": "3656",
+    "x": "3656",
+    "locGap": "0",
+    "manGap": "0",
+    "ultimo": "X003656BC003656"
+  }
+}

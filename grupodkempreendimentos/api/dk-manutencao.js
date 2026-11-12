@@ -103,7 +103,25 @@ module.exports = async function handler(req, res) {
         route: "/api/dk-manutencao",
         method: "POST",
       });
-      return res.status(atom.status || 400).json(atom.body || atom);
+      const bodyOut = atom.body || atom;
+      if (atom.ok || (bodyOut && bodyOut.ok)) {
+        const { anexarConfirmacaoBc } = require("../lib/dk-bc-pos-escrita.cjs");
+        const registroId = String((bodyOut.manutencao && bodyOut.manutencao.id) || body.id || "");
+        const bcOut = await anexarConfirmacaoBc(writeGate, bodyOut, {
+          operation_id: opId,
+          categoria: "manutencao",
+          origem: "dk_manutencao",
+          registro_id: registroId,
+          empresa_id: body.empresa_id || body.empresaId,
+          filial_id: body.filial_id || body.filialId || null,
+          estado: "consolidado",
+          payload: { action: body.op || body.action || "update" },
+          bloqueio: body.bloqueio || null,
+        });
+        if (!bcOut.ok) return res.status(bcOut.status || 503).json(bcOut.body);
+        return res.status(atom.status || 200).json(bcOut.body);
+      }
+      return res.status(atom.status || 400).json(bodyOut);
     }
     return res.status(405).json({ ok: false, reason: "method" });
   } catch (err) {

@@ -125,7 +125,30 @@ module.exports = async function handler(req, res) {
         route: "/api/dk-locacao",
         method: "POST",
       });
-      return res.status(atom.status || 400).json(atom.body || atom);
+      const bodyOut = atom.body || atom;
+      if (atom.ok || (bodyOut && bodyOut.ok)) {
+        const { anexarConfirmacaoBc } = require("../lib/dk-bc-pos-escrita.cjs");
+        const registroId = String(
+          (bodyOut.locacao && (bodyOut.locacao.pgId || bodyOut.locacao.id)) ||
+            locacao.pgId ||
+            locacao.id ||
+            ""
+        );
+        const bcOut = await anexarConfirmacaoBc(gate, bodyOut, {
+          operation_id: opId,
+          categoria: "locacao",
+          origem: "dk_locacao",
+          registro_id: registroId,
+          empresa_id: body.empresa_id || body.empresaId || locacao.empresa_id || locacao.empresaId,
+          filial_id: body.filial_id || body.filialId || locacao.filial_id || locacao.filialId || null,
+          estado: action === "finalize" ? "consolidado" : "alteracao_cadastral",
+          payload: { action, numero: body.numero || locacao.numeroContrato || null },
+          bloqueio: body.bloqueio || null,
+        });
+        if (!bcOut.ok) return res.status(bcOut.status || 503).json(bcOut.body);
+        return res.status(atom.status || 200).json(bcOut.body);
+      }
+      return res.status(atom.status || 400).json(bodyOut);
     }
     return res.status(400).json({ ok: false, reason: "operacao_desconhecida" });
   } catch (err) {
