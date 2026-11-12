@@ -1,0 +1,29 @@
+RESPOSTA CURSOR — DEZ VMs VINCULADAS DEFINITIVAMENTE AO BC
+
+| Letra | Colaborador | CPF | Situação |
+|---|---|---|---|
+| A | IRINALDO DE OLIVEITA TORRES | 986***00 | vinculado |
+| B | JESIMIEL DE LIMA MATIAS | 801***04 | vinculado |
+| C | JOSE CANDIDO DOS SANTOS | 191***00 | vinculado |
+| D | LUCELINA DELMONDES DA SILVA | 057***78 | vinculado |
+| E | Márcio Santos | 030***30 | vinculado |
+| F | MARCOS RAFAEL DA SILVA SANTOS | 069***20 | vinculado |
+| G | Marcus Santos | 065***40 | vinculado |
+| H | Nilza Santos | 004***56 | vinculado |
+| I | Plínio Fabrycio Ribeiro da Silva | 000***78 | vinculado |
+| J | WYLKALINE CONCEIÇÃO | 098***48 | vinculado |
+
+Transação oficial: COMMIT único com dk_bc_vm_vincular_colaborador × 10; aprovado_por=proprietario-grupo-dk-aprovacao-expressa-2026-11-12
+Resultado: OK — 10/10 vínculos efetivos e únicos
+Auditoria: vínculos registrados em dk_bc_vm_vinculo_audit (acao=vincular)
+Backup: C:\Users\marci\AppData\Local\DK-BC-BACKUP\bc-vm-efetivar\grupodk-portal-pre-vm-efet-2026-11-12T15-30-58-789Z.dump
+SHA-256: 4d7a6b662f516bf2ce1ccee028916b1cc007e6362449e6af9fb129a5c67f5639
+Bytes: 20858926
+Restore isolado: status=1 (ok=true); simulação + idempotência OK
+Históricos X: 3648 intactos; contador BC=3648; último código=X003648BC003648
+Escopos empresa/filial: 0 (não atribuídos)
+Status VMs BC: permanecem preparada (não ativadas)
+Worker/deploy/merge: não executados
+Redis VMs originais: não alteradas
+Branch: fix/reduzir-espera-nuvem
+Commit: (preencher após commit)

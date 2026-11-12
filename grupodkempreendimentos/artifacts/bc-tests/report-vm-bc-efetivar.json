@@ -1,0 +1,242 @@
+﻿{
+    "started_at":  "2026-11-12T15:30:48.315Z",
+    "comando":  "EFETIVAR_DEZ_VINCULOS_AJ_APROVADOS",
+    "branch":  "fix/reduzir-espera-nuvem",
+    "aprovado_por":  "proprietario-grupo-dk-aprovacao-expressa-2026-11-12",
+    "tests":  {
+                  "isolado_pos":  [
+                                      "A|986***00",
+                                      "B|801***04",
+                                      "C|191***00",
+                                      "D|057***78",
+                                      "E|030***30",
+                                      "F|069***20",
+                                      "G|065***40",
+                                      "H|004***56",
+                                      "I|000***78",
+                                      "J|098***48",
+                                      "n|10",
+                                      "audit|10",
+                                      "x|3648",
+                                      "last|3648"
+                                  ],
+                  "isolado_idem":  [
+                                       "n|10",
+                                       "audit|10"
+                                   ]
+              },
+    "gate":  {
+                 "isolado_ok":  true,
+                 "official_ok":  true
+             },
+    "mapeamento":  [
+                       {
+                           "letra":  "A",
+                           "nome_aprovado":  "IRINALDO DE OLIVEITA TORRES",
+                           "cpf_mascara":  "986***00",
+                           "nome_vm":  "IRINALDO DE OLIVEITA TORRES",
+                           "nome_func":  "IRINALDO DE OLIVEITA TORRES",
+                           "role":  "operacao",
+                           "status_vm":  "ativa"
+                       },
+                       {
+                           "letra":  "B",
+                           "nome_aprovado":  "JESIMIEL DE LIMA MATIAS",
+                           "cpf_mascara":  "801***04",
+                           "nome_vm":  "JESIMIEL DE LIMA MATIAS",
+                           "nome_func":  "JESIMIEL DE LIMA MATIAS",
+                           "role":  "owner",
+                           "status_vm":  "ativa"
+                       },
+                       {
+                           "letra":  "C",
+                           "nome_aprovado":  "JOSE CANDIDO DOS SANTOS",
+                           "cpf_mascara":  "191***00",
+                           "nome_vm":  "JOSE CANDIDO DOS SANTOS",
+                           "nome_func":  "JOSE CANDIDO DOS SANTOS",
+                           "role":  "operacao",
+                           "status_vm":  "ativa"
+                       },
+                       {
+                           "letra":  "D",
+                           "nome_aprovado":  "LUCELINA DELMONDES DA SILVA",
+                           "cpf_mascara":  "057***78",
+                           "nome_vm":  "LUCELINA DELMONDES DA SILVA",
+                           "nome_func":  "LUCELINA DELMONDES DA SILVA",
+                           "role":  "operacao",
+                           "status_vm":  "ativa"
+                       },
+                       {
+                           "letra":  "E",
+                           "nome_aprovado":  "Márcio Santos",
+                           "cpf_mascara":  "030***30",
+                           "nome_vm":  "Márcio Santos",
+                           "nome_func":  "Márcio Santos",
+                           "role":  "owner",
+                           "status_vm":  "ativa"
+                       },
+                       {
+                           "letra":  "F",
+                           "nome_aprovado":  "MARCOS RAFAEL DA SILVA SANTOS",
+                           "cpf_mascara":  "069***20",
+                           "nome_vm":  "MARCOS RAFAEL DA SILVA SANTOS",
+                           "nome_func":  "MARCOS RAFAEL DA SILVA SANTOS",
+                           "role":  "owner",
+                           "status_vm":  "ativa"
+                       },
+                       {
+                           "letra":  "G",
+                           "nome_aprovado":  "Marcus Santos",
+                           "cpf_mascara":  "065***40",
+                           "nome_vm":  "Marcus Santos",
+                           "nome_func":  "Marcus Santos",
+                           "role":  "owner",
+                           "status_vm":  "ativa"
+                       },
+                       {
+                           "letra":  "H",
+                           "nome_aprovado":  "Nilza Santos",
+                           "cpf_mascara":  "004***56",
+                           "nome_vm":  "Nilza Santos",
+                           "nome_func":  "Nilza Santos",
+                           "role":  "operacao",
+                           "status_vm":  "ativa"
+                       },
+                       {
+                           "letra":  "I",
+                           "nome_aprovado":  "Plínio Fabrycio Ribeiro da Silva",
+                           "cpf_mascara":  "000***78",
+                           "nome_vm":  "Plínio Fabrycio Ribeiro da Silva",
+                           "nome_func":  "Plínio Fabrycio Ribeiro da Silva",
+                           "role":  "owner",
+                           "status_vm":  "ativa"
+                       },
+                       {
+                           "letra":  "J",
+                           "nome_aprovado":  "WYLKALINE CONCEIÇÃO",
+                           "cpf_mascara":  "098***48",
+                           "nome_vm":  "WYLKALINE CONCEIÇÃO",
+                           "nome_func":  "WYLKALINE CONCEIÇÃO",
+                           "role":  "operacao",
+                           "status_vm":  "ativa"
+                       }
+                   ],
+    "divergencias":  [
+
+                     ],
+    "official_before":  [
+                            "A|",
+                            "B|",
+                            "C|",
+                            "D|",
+                            "E|",
+                            "F|",
+                            "G|",
+                            "H|",
+                            "I|",
+                            "J|",
+                            "x|3648",
+                            "last|3648"
+                        ],
+    "dump":  {
+                 "ok":  true,
+                 "path":  "C:\\Users\\marci\\AppData\\Local\\DK-BC-BACKUP\\bc-vm-efetivar\\grupodk-portal-pre-vm-efet-2026-11-12T15-30-58-789Z.dump",
+                 "bytes":  20858926,
+                 "sha256":  "4d7a6b662f516bf2ce1ccee028916b1cc007e6362449e6af9fb129a5c67f5639"
+             },
+    "restore":  {
+                    "ok":  true,
+                    "status":  1
+                },
+    "official_txn_out":  [
+                             "BEGIN",
+                             "DO",
+                             "COMMIT"
+                         ],
+    "official_after":  [
+                           "A|986***00|11",
+                           "B|801***04|11",
+                           "C|191***00|11",
+                           "D|057***78|11",
+                           "E|030***30|11",
+                           "F|069***20|11",
+                           "G|065***40|11",
+                           "H|004***56|11",
+                           "I|000***78|11",
+                           "J|098***48|11",
+                           "n|10",
+                           "uniq|10",
+                           "audit|10",
+                           "x|3648",
+                           "last|3648",
+                           "ultimo|X003648BC003648",
+                           "escopo|0",
+                           "status|A:preparada,B:preparada,C:preparada,D:preparada,E:preparada,F:preparada,G:preparada,H:preparada,I:preparada,J:preparada"
+                       ],
+    "confirmacao_por_letra":  [
+                                  {
+                                      "letra":  "A",
+                                      "nome":  "IRINALDO DE OLIVEITA TORRES",
+                                      "cpf_mascara":  "986***00",
+                                      "ok":  true
+                                  },
+                                  {
+                                      "letra":  "B",
+                                      "nome":  "JESIMIEL DE LIMA MATIAS",
+                                      "cpf_mascara":  "801***04",
+                                      "ok":  true
+                                  },
+                                  {
+                                      "letra":  "C",
+                                      "nome":  "JOSE CANDIDO DOS SANTOS",
+                                      "cpf_mascara":  "191***00",
+                                      "ok":  true
+                                  },
+                                  {
+                                      "letra":  "D",
+                                      "nome":  "LUCELINA DELMONDES DA SILVA",
+                                      "cpf_mascara":  "057***78",
+                                      "ok":  true
+                                  },
+                                  {
+                                      "letra":  "E",
+                                      "nome":  "Márcio Santos",
+                                      "cpf_mascara":  "030***30",
+                                      "ok":  true
+                                  },
+                                  {
+                                      "letra":  "F",
+                                      "nome":  "MARCOS RAFAEL DA SILVA SANTOS",
+                                      "cpf_mascara":  "069***20",
+                                      "ok":  true
+                                  },
+                                  {
+                                      "letra":  "G",
+                                      "nome":  "Marcus Santos",
+                                      "cpf_mascara":  "065***40",
+                                      "ok":  true
+                                  },
+                                  {
+                                      "letra":  "H",
+                                      "nome":  "Nilza Santos",
+                                      "cpf_mascara":  "004***56",
+                                      "ok":  true
+                                  },
+                                  {
+                                      "letra":  "I",
+                                      "nome":  "Plínio Fabrycio Ribeiro da Silva",
+                                      "cpf_mascara":  "000***78",
+                                      "ok":  true
+                                  },
+                                  {
+                                      "letra":  "J",
+                                      "nome":  "WYLKALINE CONCEIÇÃO",
+                                      "cpf_mascara":  "098***48",
+                                      "ok":  true
+                                  }
+                              ],
+    "deploy":  false,
+    "merge_main":  false,
+    "worker":  false,
+    "finished_at":  "2026-11-12T15:33:07.197Z"
+}
