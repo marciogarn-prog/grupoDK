@@ -54,7 +54,14 @@ module.exports = async function handler(req, res) {
     reason: resolved.reason,
     colaborador_ref_mascara: resolved.colaborador_ref_mascara,
     forged_ignored: clientPrefix || null,
-    sinal: sinal && sinal.ok ? { last_bc_no: sinal.last_bc_no, updated_at: sinal.updated_at } : null,
+    sinal:
+      sinal && sinal.ok
+        ? {
+            last_bc_no: sinal.last_bc_no,
+            last_bc_codigo: sinal.last_bc_codigo || null,
+            updated_at: sinal.updated_at,
+          }
+        : null,
     persistencia_oficial: "postgresql",
     terminal: true,
   });

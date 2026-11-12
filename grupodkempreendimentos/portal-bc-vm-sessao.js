@@ -150,6 +150,7 @@
           emit("dk-bc-vm-sinal", {
             prefixo: estado.prefixo,
             last_bc_no: n,
+            last_bc_codigo: b.sinal.last_bc_codigo || null,
             updated_at: b.sinal.updated_at,
           });
         } else if (n > 0 && lastSinal === 0) {

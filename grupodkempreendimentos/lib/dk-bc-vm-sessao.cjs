@@ -147,10 +147,34 @@ async function lerSinalVm(prefixo, io) {
     }
     const { ok, rows } = unwrapRpc(rpcRes);
     const row = rows[0];
+    const last_bc_no = row ? Number(row.last_bc_no) || 0 : 0;
+    let last_bc_codigo = null;
+    if (last_bc_no > 0) {
+      try {
+        let codRes;
+        if (io && typeof io.rpc === "function") {
+          codRes = { ok: true, status: 200, data: await io.rpc("dk_bc_codigo_do_no", { p_bc_no: last_bc_no }) };
+        } else {
+          codRes = await restRpc("dk_bc_codigo_do_no", { p_bc_no: last_bc_no }, io);
+        }
+        const un = unwrapRpc(codRes);
+        const first = un.rows && un.rows[0];
+        last_bc_codigo =
+          typeof first === "string"
+            ? first
+            : first && (first.dk_bc_codigo_do_no || first.bc_codigo || first)
+              ? String(first.dk_bc_codigo_do_no || first.bc_codigo || first)
+              : null;
+        if (last_bc_codigo === "[object Object]") last_bc_codigo = null;
+      } catch {
+        last_bc_codigo = null;
+      }
+    }
     return {
       ok: !!ok,
       prefixo: p,
-      last_bc_no: row ? Number(row.last_bc_no) || 0 : 0,
+      last_bc_no,
+      last_bc_codigo,
       updated_at: row ? row.updated_at : null,
     };
   } catch (e) {

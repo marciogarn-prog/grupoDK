@@ -1,0 +1,51 @@
+RESPOSTA CURSOR — PADRONIZAÇÃO OFICIAL X/A–J + BC — SISTEMA DK ORIGINAL
+
+Quantidade de códigos históricos X criados: 3648
+Primeiro código oficial: X000001BC000001
+Último código oficial (histórico): X003648BC003648
+Contador BC após a alteração: 3648 (inalterado; migração histórica não consumiu números BC)
+Garantia de unicidade: índice único dk_bc_registro_bc_codigo_uidx; verificação oficial dup=0 e gaps=0; reapply idempotente sem duplicar
+Confirmação de que a VM-X não existe: dk_bc_vm_x_existe()=false; 10 VMs A–J; trigger trg_dk_bc_vm_bloquear_x + check prefixo ^[A-J]$; INSERT de X rejeitado nos testes isolados
+Implementação da nomenclatura para A–J: dk_bc_codigo_oficial(letra, origem_seq, bc_no); dk_bc_confirmar exige provisório A–J e grava bc_codigo/origem_letra/origem_seq; formato sem hífen (ex.: A000001BC003649); X bloqueado para novos operacionais
+Situação dos vínculos históricos: bc_anterior/substituido_por preservados (não reescritos na migração); teste isolado X000005BC000005 → C000001BC003652 com vigente/substituido_por corretos; no oficial ainda 0 vínculos pré-existentes (estado anterior intacto)
+Alterações nas APIs e nos relatórios (branch): api/dk-bc-vm-sessao.js e api/dk-bc-vm-projecao.js passam last_bc_codigo; lib/dk-bc-vm-sessao.cjs resolve código via dk_bc_codigo_do_no; PDF lib/dk-bc-nomenclatura-pdf.cjs usa bc_codigo oficial
+Situação do PDF e do monitoramento BC: PDF atualizado para X…/A… sem hífen; monitoramento continua por bc_no e apresenta last_bc_codigo (oficial atual = X003648BC003648); X não é tratada como 11ª VM
+Resultado dos testes em PostgreSQL isolado: GATE OK — fill 3648 X, idempotência, anti-VM-X, imutabilidade de código, novos A/B/C (3649–3651), alteração de X por C (3652), vínculos, PDF, monitor; contador isolado após sims=3652 (somente isolado)
+Evidência de backup e restauração: dump custom 20.796.588 bytes; SHA-256=1b9d25235c5086b965422c0c2c41d17f9d2208aae74b069f390c475b95337538; path=%LOCALAPPDATA%\DK-BC-BACKUP\bc-padronizacao\grupodk-portal-pre-pad-2026-11-12T11-57-48-444Z.dump; restore isolado dk_bc_pad bateu bc|3648 last|3648
+
+=== PostgreSQL OFICIAL (aplicado) ===
+- Colunas aditivas em dk_bc_registro: bc_codigo, origem_letra, origem_seq (NOT NULL após fill)
+- Funções: dk_bc_pad_seq, dk_bc_codigo_oficial, dk_bc_codigo_do_no, dk_bc_ultimo_codigo_oficial, dk_bc_vm_x_existe, dk_bc_vm_composto_esperado, dk_bc_vm_confirmar_oficial_composto_ok
+- Fill idempotente: 3648 códigos X; bc_composto das operações alinhado ao bc_codigo
+- dk_bc_confirmar atualizado (composto oficial sem hífen; exige VM A–J; preenche bc_codigo)
+- Triggers: bc_codigo/origem imutáveis após atribuição; INSERT com X bloqueado; VM-X bloqueada
+- Contador dk_bc_state.last_bc_no permanece 3648
+- Último código oficial apresentado: X003648BC003648
+- PK/FK técnicas bc_id (BC+12 dígitos) preservadas — sem substituição destrutiva
+
+=== Somente na branch (ainda sem deploy) ===
+- scripts/dk-bc-padronizacao-oficial.mjs
+- supabase/dk-bc-padronizacao-oficial.sql (espelho do apply)
+- lib/dk-bc-nomenclatura-pdf.cjs, lib/dk-bc-vm-sessao.cjs
+- api/dk-bc-vm-sessao.js, api/dk-bc-vm-projecao.js, portal-bc-vm-sessao.js
+- ajuste supabase/dk-bc-vm-confirmacao-revisao2.sql (checagem composto sem hífen)
+
+Arquivos modificados/criados (desta padronização):
+- supabase/dk-bc-padronizacao-oficial.sql (novo)
+- scripts/dk-bc-padronizacao-oficial.mjs (novo)
+- supabase/dk-bc-vm-confirmacao-revisao2.sql
+- lib/dk-bc-nomenclatura-pdf.cjs
+- lib/dk-bc-vm-sessao.cjs
+- api/dk-bc-vm-sessao.js
+- api/dk-bc-vm-projecao.js
+- portal-bc-vm-sessao.js
+- artifacts/bc-tests/report-padronizacao-oficial.json
+- artifacts/bc-tests/RESPOSTA-CURSOR-PADRONIZACAO-OFICIAL.txt
+
+Commit e branch: fix/reduzir-espera-nuvem (hash abaixo após commit)
+Pendências de implantação: deploy/front ainda não publica PDF/APIs atualizados; VMs continuam preparada (não ativadas); worker de sync não iniciado; classificação empresa/filial dos 3648 permanece pendente (comando 10)
+Confirmação de ausência de deploy e alterações operacionais: sem deploy; sem merge em main; sem ativar colaboradores/VMs; sem worker; sem renumerar BC; sem criar VM-X; sem alterar cadastros/contratos/classificação; rotina 02h não alterada
+
+Diferenciação clara:
+- APLICADO NO POSTGRESQL OFICIAL: camada canônica bc_codigo + fill X3648 + proteções + dk_bc_confirmar novo formato + helpers de monitor
+- PREPARADO SÓ NA BRANCH: PDF/API/UI de apresentação do código oficial e script de validação (aguardam deploy autorizado)

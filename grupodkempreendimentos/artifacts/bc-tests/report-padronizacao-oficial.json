@@ -1,0 +1,133 @@
+{
+  "started_at": "2026-11-12T12:22:57.783Z",
+  "comando": "PADRONIZACAO_OFICIAL_X_AJ_BC",
+  "branch": "fix/reduzir-espera-nuvem",
+  "tests": {
+    "pos_apply": {
+      "ok": true,
+      "map": {
+        "total": "3648",
+        "x_total": "3648",
+        "first": "X000001BC000001",
+        "last": "X003648BC003648",
+        "dup": "0",
+        "gaps": "0",
+        "last_bc": "3648",
+        "vm_x": "false",
+        "ops_align": "0",
+        "ant": "0",
+        "subst": "0"
+      }
+    },
+    "pos_reapply_idempotente": {
+      "ok": true,
+      "map": {
+        "total": "3648",
+        "x_total": "3648",
+        "first": "X000001BC000001",
+        "last": "X003648BC003648",
+        "dup": "0",
+        "gaps": "0",
+        "last_bc": "3648",
+        "vm_x": "false",
+        "ops_align": "0",
+        "ant": "0",
+        "subst": "0"
+      }
+    },
+    "vm_x_bloqueada": true,
+    "codigo_imutavel": true,
+    "novos_abc": {
+      "a1": "true|A000001BC003649|3649|",
+      "b1": "true|B000001BC003650|3650|",
+      "a2": "true|A000002BC003651|3651|"
+    },
+    "novos_abc_ok": true,
+    "confirm_idempotente": true,
+    "reject_x_operacional": true,
+    "alteracao_x": {
+      "x5": "BC000000000005|X000005BC000005|dk_clientes|1786569963250||",
+      "cAlt": "true|C000001BC003652|3652|BC000000003652|"
+    },
+    "alteracao_x_ok": true,
+    "vinculo": "X000005BC000005|false|BC000000003652|BC000000000005|true|C000001BC003652",
+    "vinculo_ok": true,
+    "contador_isolado_apos_sims": "3652",
+    "x_preservado": true,
+    "pdf": {
+      "ok": true,
+      "first": "X000001BC000001",
+      "last": "C000001BC003652",
+      "reason": null
+    },
+    "monitor_ultimo": "3652|C000001BC003652|C",
+    "monitor_ok": true,
+    "x_intactos": true
+  },
+  "gate": {
+    "isolado_ok": true,
+    "official_ok": true,
+    "official_idempotente": true
+  },
+  "dump": {
+    "ok": true,
+    "path": "C:\\Users\\marci\\AppData\\Local\\DK-BC-BACKUP\\bc-padronizacao\\grupodk-portal-pre-pad-2026-11-12T11-57-48-444Z.dump",
+    "bytes": 20796588,
+    "sha256": "1b9d25235c5086b965422c0c2c41d17f9d2208aae74b069f390c475b95337538",
+    "reused": true
+  },
+  "official_before": [
+    "SET",
+    "SET",
+    "bc|3648",
+    "last|3648",
+    "vms|10",
+    "vm_x|0",
+    "has_codigo|0"
+  ],
+  "restore": {
+    "ok": true,
+    "status": 1,
+    "note": "status 1 comum por extensions/vault ausentes no isolado"
+  },
+  "restore_counts": [
+    "bc|3648",
+    "last|3648"
+  ],
+  "restore_match": true,
+  "apply_local": {
+    "ok": true,
+    "patch": "dk-bc-padronizacao-oficial.sql"
+  },
+  "apply_official": {
+    "attempted": true,
+    "ok": true
+  },
+  "official_after": [
+    "SET",
+    "SET",
+    "total|3648",
+    "x_total|3648",
+    "first|X000001BC000001",
+    "last|X003648BC003648",
+    "dup|0",
+    "gaps|0",
+    "last_bc|3648",
+    "vm_x|false",
+    "ops_align|0",
+    "vms|10",
+    "ultimo|3648|X003648BC003648"
+  ],
+  "official_after_reapply": [
+    "SET",
+    "SET",
+    "last_bc|3648",
+    "x_total|3648",
+    "total|3648"
+  ],
+  "finished_at": "2026-11-12T12:23:45.126Z",
+  "deploy": false,
+  "merge_main": false,
+  "vms_ativadas_oficial": false,
+  "worker_sync": false
+}

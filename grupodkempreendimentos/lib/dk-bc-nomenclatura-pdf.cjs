@@ -1,9 +1,16 @@
 /**
  * PDF de nomenclatura BC (lista verificável, sem PII).
- * Formato: NOMENCLATURA | BC_ID | ORIGEM | ESTADO | BC_NO | COMPOSTO | VIGENTE
- * Histórico pré-VM: somente BC original (ex.: BC000000000001) — sem CENTRAL-.
- * Pós-confirmação VM: composto real (ex.: A000123-BC000000003649).
+ * Formato oficial: LETRA + SEQ_ORIGEM(>=6) + BC + SEQ_CENTRAL(>=6), sem hífen.
+ * Histórico: X000001BC000001 … X003648BC003648
+ * Operacional: A000001BC003649
+ * bc_id técnico (BC+12 dígitos) permanece só como chave interna.
  */
+function padSeq(n) {
+  const x = Number(n) || 0;
+  const s = String(x);
+  return s.padStart(Math.max(6, s.length), "0");
+}
+
 function padBcNo(n) {
   const x = Number(n) || 0;
   return String(x).padStart(12, "0");
@@ -11,16 +18,30 @@ function padBcNo(n) {
 
 /** @deprecated Removido definitivamente — mantido só para rejeitar uso. */
 function nomenclaturaCentral(_bcNo) {
-  throw new Error("CENTRAL- removido: use bc_id original ou bc_composto VM");
+  throw new Error("CENTRAL- removido: use bc_codigo oficial X/A–J+BC");
 }
 
+const RE_CODIGO_OFICIAL = /^[A-JX]\d{6,}BC\d{6,}$/;
+
 function nomenclaturaOficial(row) {
+  const codigo = String(row.bc_codigo || "").trim();
+  if (codigo && RE_CODIGO_OFICIAL.test(codigo)) return codigo;
   const composto = String(row.bc_composto || "").trim();
-  if (composto && /^[A-J]\d+-BC\d{12}$/.test(composto)) return composto;
-  const bcId = String(row.bc_id || "").trim();
-  if (/^BC\d{12}$/.test(bcId)) return bcId;
+  if (composto && RE_CODIGO_OFICIAL.test(composto)) return composto;
+  // Legado com hífen: normaliza para o padrão oficial quando possível.
+  const legacy = composto.match(/^([A-J])(\d+)-BC0*([1-9]\d*)$/);
+  if (legacy) {
+    return `${legacy[1]}${padSeq(legacy[2])}BC${padSeq(legacy[3])}`;
+  }
+  const letra = String(row.origem_letra || "").trim().toUpperCase();
+  const origemSeq = Number(row.origem_seq);
   const no = Number(row.bc_no);
-  if (Number.isFinite(no) && no > 0) return `BC${padBcNo(no)}`;
+  if (/^[A-JX]$/.test(letra) && Number.isFinite(origemSeq) && origemSeq > 0 && Number.isFinite(no) && no > 0) {
+    return `${letra}${padSeq(origemSeq)}BC${padSeq(no)}`;
+  }
+  if (Number.isFinite(no) && no > 0 && no <= 3648) {
+    return `X${padSeq(no)}BC${padSeq(no)}`;
+  }
   return "-";
 }
 
@@ -48,19 +69,19 @@ function buildLinesFromRows(rows, meta = {}) {
   lines.push(`Total identificadores: ${rows.length}`);
   lines.push(`Vigentes: ${vigentes} | Historico/substituidos/tecnicos: ${substituidos}`);
   lines.push(`Totais por estado: ${Object.entries(estados).map(([k, n]) => `${k}=${n}`).join(", ") || "-"}`);
-  lines.push("Formato: NOMENCLATURA | BC_ID | ORIGEM | ESTADO | BC_NO | COMPOSTO | VIGENTE");
-  lines.push("Pre-VM: somente BC original (sem prefixo artificial). Pos-VM confirmado: A000123-BC000000003649");
-  lines.push("Inclui vigentes, substituidos, excluidos logicamente e tecnicos.");
+  lines.push("Formato: NOMENCLATURA | BC_ID_TECNICO | ORIGEM | ESTADO | BC_NO | BC_CODIGO | VIGENTE");
+  lines.push("Oficial: LETRA+SEQ_ORIGEM+BC+SEQ_CENTRAL (ex.: X000001BC000001, A000001BC003649). Sem hifen.");
+  lines.push("X = historico pre-VM (definitivo). A-J = VMs operacionais. Inclui vigentes, substituidos, excluidos e tecnicos.");
   lines.push("---");
   for (const r of rows) {
     const nome = r.nomenclatura || nomenclaturaOficial(r);
-    const composto = r.bc_composto || "-";
+    const codigo = r.bc_codigo || r.bc_composto || nome || "-";
     const vig =
       r.vigente === true || r.vigente === "t" || r.vigente === "true"
         ? "vigente"
         : "historico";
     lines.push(
-      `${nome} | ${r.bc_id} | ${r.origem || "-"} | ${r.estado || "-"} | ${r.bc_no} | ${composto} | ${vig}`
+      `${nome} | ${r.bc_id} | ${r.origem || "-"} | ${r.estado || "-"} | ${r.bc_no} | ${codigo} | ${vig}`
     );
   }
   if (rows.length) {
@@ -177,8 +198,12 @@ function validateBcNomenclaturaPdf(buffer, expectedRows) {
     (l) => /^CENTRAL-\d+/.test(String(l).trim()) || /\|\s*CENTRAL-\d+/.test(l)
   );
   if (hasCentral) issues.push("central_ainda_presente");
-  const hasFirst = probe.extractedLines.some((l) => /BC000000000001/.test(l));
+  const hasFirst = probe.extractedLines.some(
+    (l) => /X000001BC000001/.test(l) || /BC000000000001/.test(l)
+  );
   if (expectedRows > 0 && !hasFirst) issues.push("primeira_linha_ausente");
+  const hasHifenLegado = probe.extractedLines.some((l) => /[A-J]\d+-BC\d{12}/.test(l));
+  if (hasHifenLegado) issues.push("formato_hifen_legado");
   return {
     ok: issues.length === 0,
     issues,
@@ -193,6 +218,7 @@ function buildBcNomenclaturaPdf(rows, meta = {}) {
     .map((r) => {
       const bc_id = String(r.bc_id || "").trim();
       const bc_no = Number(r.bc_no);
+      const bc_codigo = r.bc_codigo ? String(r.bc_codigo).trim() : null;
       const bc_composto = r.bc_composto ? String(r.bc_composto).trim() : null;
       const vigente =
         r.vigente === true || r.vigente === "t" || r.vigente === "true" || r.vigente === 1;
@@ -201,7 +227,10 @@ function buildBcNomenclaturaPdf(rows, meta = {}) {
         bc_no,
         origem: r.origem,
         estado: r.estado,
-        bc_composto,
+        bc_codigo,
+        bc_composto: bc_codigo || bc_composto,
+        origem_letra: r.origem_letra || null,
+        origem_seq: r.origem_seq != null ? Number(r.origem_seq) : null,
         vigente,
       };
       return {
@@ -244,7 +273,7 @@ async function fetchBcRowsForPdf(opts = {}) {
   let from = 0;
   const rows = [];
   for (;;) {
-    const url = `${base.replace(/\/$/, "")}/rest/v1/dk_bc_registro?select=bc_id,bc_no,origem,estado,vigente&order=bc_no.asc&offset=${from}&limit=${pageSize}`;
+    const url = `${base.replace(/\/$/, "")}/rest/v1/dk_bc_registro?select=bc_id,bc_no,origem,estado,vigente,bc_codigo,origem_letra,origem_seq&order=bc_no.asc&offset=${from}&limit=${pageSize}`;
     const res = await fetch(url, {
       headers: {
         apikey: key,
@@ -260,14 +289,18 @@ async function fetchBcRowsForPdf(opts = {}) {
     const batch = await res.json();
     if (!Array.isArray(batch) || !batch.length) break;
     for (const r of batch) {
+      const bc_codigo = r.bc_codigo || null;
       rows.push({
         bc_id: r.bc_id,
         bc_no: r.bc_no,
         origem: r.origem,
         estado: r.estado,
         vigente: r.vigente,
-        bc_composto: null,
-        nomenclatura: r.bc_id,
+        bc_codigo,
+        origem_letra: r.origem_letra || null,
+        origem_seq: r.origem_seq != null ? Number(r.origem_seq) : null,
+        bc_composto: bc_codigo,
+        nomenclatura: bc_codigo || null,
       });
     }
     if (batch.length < pageSize) break;

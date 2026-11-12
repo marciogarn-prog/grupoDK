@@ -521,7 +521,7 @@ begin
       return next; return;
     end if;
     select * into v_reg from public.dk_bc_registro r where r.bc_id = v_op.bc_id;
-    if not found or v_op.bc_composto is distinct from (v_op.prov_id || '-' || v_op.bc_id) then
+    if not found or not public.dk_bc_vm_confirmar_oficial_composto_ok(v_op.prov_id, v_op.bc_id, v_op.bc_composto) then
       ok := false; prov_id := v_op.prov_id; bc_id := v_op.bc_id; bc_no := null;
       bc_composto := v_op.bc_composto; status := v_op.status; idempotent := false;
       reason := 'integridade_inconsistente';

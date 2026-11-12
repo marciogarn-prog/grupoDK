@@ -51,7 +51,14 @@ module.exports = async function handler(req, res) {
     acesso: "autorizado",
     items: listed.items,
     next_after_bc_no: maxNo,
-    sinal: sinal && sinal.ok ? { last_bc_no: sinal.last_bc_no, updated_at: sinal.updated_at } : null,
+    sinal:
+      sinal && sinal.ok
+        ? {
+            last_bc_no: sinal.last_bc_no,
+            last_bc_codigo: sinal.last_bc_codigo || null,
+            updated_at: sinal.updated_at,
+          }
+        : null,
     fonte: "dk_bc_vm_projecao",
     persistencia_local_oficial: false,
   });
