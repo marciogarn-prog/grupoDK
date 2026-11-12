@@ -1,7 +1,7 @@
 RESPOSTA CURSOR — INDICADOR DO ÚLTIMO BC NO MENU ACESSAR VM
 
 Branch: fix/reduzir-espera-nuvem
-Commit: (preencher após git commit)
+Commit: 05e845a6ec813b60917b89d07d42a395f8efc030
 Deploy produção: NÃO
 Merge main: NÃO
 Worker/bootstrap/escopo/novos BC: NÃO
