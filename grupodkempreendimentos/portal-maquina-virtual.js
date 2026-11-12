@@ -611,11 +611,30 @@
           /* Clone da VM = manutenção/checklist (clientes e pagamentos vêm do PostgreSQL oficial). */
           const manut = Number(resumo.manutencoesAtivas != null ? resumo.manutencoesAtivas : resumo.manutencoes) || 0;
           const oficina = Number(resumo.oficinaPropriaAtivas) || 0;
-          const meta = `${formatCpfMask(cpf)} · ${manut} manut. activas · ${oficina} oficina própria`;
+          const bc = m.bc && typeof m.bc === "object" ? m.bc : null;
+          const letra = bc && bc.prefixo ? String(bc.prefixo).toUpperCase() : "";
+          const titulo =
+            letra && /^[A-J]$/.test(letra) ? `VM-${letra} — ${nome}` : nome;
+          const ultimoBc = (bc && (bc.last_bc_codigo || null)) || (bc && bc.bc_central_codigo) || "";
+          const situacao = String((bc && bc.situacao_sync) || "nao_configurada");
+          const sitLabel =
+            situacao === "atualizada"
+              ? "atualizada"
+              : situacao === "atrasada"
+                ? "atrasada"
+                : situacao === "sincronizando"
+                  ? "sincronizando"
+                  : situacao === "erro"
+                    ? "erro"
+                    : "não configurada";
+          const bcMeta = letra
+            ? ` · BC ${letra}${ultimoBc ? " · " + ultimoBc : ""} · ${sitLabel}`
+            : ` · BC ${sitLabel}`;
+          const meta = `${formatCpfMask(cpf)} · ${manut} manut. activas · ${oficina} oficina própria${bcMeta}`;
           const active = fiscal && fiscal.cpf === cpf ? " is-active" : "";
           return (
-            `<button type="button" class="portal-admin-acessar-vm__item${active}" role="option" data-vm-cpf="${escapeHtml(cpf)}" data-vm-nome="${escapeHtml(nome)}">` +
-            `<span>${escapeHtml(nome)}</span>` +
+            `<button type="button" class="portal-admin-acessar-vm__item${active}" role="option" data-vm-cpf="${escapeHtml(cpf)}" data-vm-nome="${escapeHtml(nome)}" data-vm-letra="${escapeHtml(letra)}">` +
+            `<span>${escapeHtml(titulo)}</span>` +
             `<span class="portal-admin-acessar-vm__item-meta">${escapeHtml(meta)}</span>` +
             `</button>`
           );

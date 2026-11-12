@@ -5,6 +5,7 @@
  */
 const { applyApiCors, enforceRateLimit, requireLiveSession, onlyDigits } = require("../lib/dk-portal-auth.cjs");
 const vm = require("../lib/dk-maquina-virtual.cjs");
+const { listarStatusMenuBc } = require("../lib/dk-bc-vm-status-menu.cjs");
 
 function parseBody(req) {
   let body = req.body;
@@ -62,11 +63,23 @@ module.exports = async function handler(req, res) {
           conf = await vm.conferirAlinhamento();
         }
         const metas = await vm.listarMetas();
+        const bcStatus = await listarStatusMenuBc();
         const maquinas = [];
         for (const m of metas) {
           const estado = await vm.lerClone(m.cpf);
           const resumo = m.resumo && typeof m.resumo === "object" ? m.resumo : vm.resumirClone(estado || {});
-          maquinas.push({ ...m, resumo });
+          const dig = onlyDigits(m.cpf).slice(0, 11);
+          const bc = (bcStatus.byCpf && bcStatus.byCpf.get(dig)) || {
+            prefixo: null,
+            vm_id: null,
+            configurada: false,
+            last_bc_no: 0,
+            last_bc_codigo: null,
+            bc_central_no: bcStatus.central ? bcStatus.central.last_bc_no : null,
+            bc_central_codigo: bcStatus.central ? bcStatus.central.last_bc_codigo : null,
+            situacao_sync: "nao_configurada",
+          };
+          maquinas.push({ ...m, resumo, bc });
         }
         return res.status(200).json({
           ok: true,
@@ -75,6 +88,8 @@ module.exports = async function handler(req, res) {
           alinhadas: conf.alinhadas,
           sincronizouCluster,
           seq: conf.seq,
+          bc_central: bcStatus.central || null,
+          bc_status_ok: Boolean(bcStatus.ok),
           maquinas,
         });
       }

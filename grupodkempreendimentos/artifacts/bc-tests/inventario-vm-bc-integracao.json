@@ -1,0 +1,682 @@
+{
+  "at": "2026-11-12T14:45:49.506Z",
+  "tipo": "inventario_integracao_vm_bc_v1",
+  "redis": {
+    "indice_key": "dk:portal:vms:indice:v1",
+    "seq": 1515,
+    "vms_antigas": 10,
+    "funcionarios_access": 10
+  },
+  "vms_antigas": [
+    {
+      "cpf_mascara": "986***00",
+      "cpf_hash8": "d1fc0488",
+      "nome": "IRINALDO DE OLIVEITA TORRES",
+      "role": "operacao",
+      "status": "ativa",
+      "createdAt": "2026-11-10T22:31:28.208Z",
+      "updatedAt": "2026-11-12T14:43:28.881Z",
+      "lastLoginAt": "2026-11-11T22:23:04.287Z",
+      "hubRevision": "2026-11-12T14:05:07.256+00:00",
+      "resumo_keys": [
+        "manutencoes",
+        "manutencoesRapidas",
+        "manutencoesAtivas",
+        "manutencoesAtivasAssinatura",
+        "checklistMovimentacoes",
+        "setorMovimentacoes",
+        "oficinaPropriaAtivas"
+      ]
+    },
+    {
+      "cpf_mascara": "801***04",
+      "cpf_hash8": "cfea48a9",
+      "nome": "JESIMIEL DE LIMA MATIAS",
+      "role": "owner",
+      "status": "ativa",
+      "createdAt": "2026-11-10T22:31:27.792Z",
+      "updatedAt": "2026-11-12T14:43:28.948Z",
+      "lastLoginAt": "2026-11-12T11:47:22.307Z",
+      "hubRevision": "2026-11-12T14:05:07.256+00:00",
+      "resumo_keys": [
+        "manutencoes",
+        "manutencoesRapidas",
+        "manutencoesAtivas",
+        "manutencoesAtivasAssinatura",
+        "checklistMovimentacoes",
+        "setorMovimentacoes",
+        "oficinaPropriaAtivas"
+      ]
+    },
+    {
+      "cpf_mascara": "191***00",
+      "cpf_hash8": "66f38c14",
+      "nome": "JOSE CANDIDO DOS SANTOS",
+      "role": "operacao",
+      "status": "ativa",
+      "createdAt": "2026-11-10T22:31:28.412Z",
+      "updatedAt": "2026-11-12T14:43:29.014Z",
+      "lastLoginAt": null,
+      "hubRevision": "2026-11-12T14:05:07.256+00:00",
+      "resumo_keys": [
+        "manutencoes",
+        "manutencoesRapidas",
+        "manutencoesAtivas",
+        "manutencoesAtivasAssinatura",
+        "checklistMovimentacoes",
+        "setorMovimentacoes",
+        "oficinaPropriaAtivas"
+      ]
+    },
+    {
+      "cpf_mascara": "057***78",
+      "cpf_hash8": "9e0c742b",
+      "nome": "LUCELINA DELMONDES DA SILVA",
+      "role": "operacao",
+      "status": "ativa",
+      "createdAt": "2026-11-10T22:31:28.611Z",
+      "updatedAt": "2026-11-12T14:43:29.087Z",
+      "lastLoginAt": "2026-11-12T12:29:13.581Z",
+      "hubRevision": "2026-11-12T14:05:07.256+00:00",
+      "resumo_keys": [
+        "manutencoes",
+        "manutencoesRapidas",
+        "manutencoesAtivas",
+        "manutencoesAtivasAssinatura",
+        "checklistMovimentacoes",
+        "setorMovimentacoes",
+        "oficinaPropriaAtivas"
+      ]
+    },
+    {
+      "cpf_mascara": "030***30",
+      "cpf_hash8": "b1b21aa9",
+      "nome": "Márcio Santos",
+      "role": "owner",
+      "status": "ativa",
+      "createdAt": "2026-11-10T22:31:26.805Z",
+      "updatedAt": "2026-11-12T14:43:29.164Z",
+      "lastLoginAt": "2026-11-12T14:43:27.757Z",
+      "hubRevision": "2026-11-12T14:05:07.256+00:00",
+      "resumo_keys": [
+        "manutencoes",
+        "manutencoesRapidas",
+        "manutencoesAtivas",
+        "manutencoesAtivasAssinatura",
+        "checklistMovimentacoes",
+        "setorMovimentacoes",
+        "oficinaPropriaAtivas"
+      ]
+    },
+    {
+      "cpf_mascara": "069***20",
+      "cpf_hash8": "4d49e33a",
+      "nome": "MARCOS RAFAEL DA SILVA SANTOS",
+      "role": "owner",
+      "status": "ativa",
+      "createdAt": "2026-11-10T22:31:28.004Z",
+      "updatedAt": "2026-11-12T14:43:29.229Z",
+      "lastLoginAt": "2026-11-11T12:11:48.996Z",
+      "hubRevision": "2026-11-12T14:05:07.256+00:00",
+      "resumo_keys": [
+        "manutencoes",
+        "manutencoesRapidas",
+        "manutencoesAtivas",
+        "manutencoesAtivasAssinatura",
+        "checklistMovimentacoes",
+        "setorMovimentacoes",
+        "oficinaPropriaAtivas"
+      ]
+    },
+    {
+      "cpf_mascara": "065***40",
+      "cpf_hash8": "d2fd4e74",
+      "nome": "Marcus Santos",
+      "role": "owner",
+      "status": "ativa",
+      "createdAt": "2026-11-10T22:31:27.307Z",
+      "updatedAt": "2026-11-12T14:43:29.295Z",
+      "lastLoginAt": null,
+      "hubRevision": "2026-11-12T14:05:07.256+00:00",
+      "resumo_keys": [
+        "manutencoes",
+        "manutencoesRapidas",
+        "manutencoesAtivas",
+        "manutencoesAtivasAssinatura",
+        "checklistMovimentacoes",
+        "setorMovimentacoes",
+        "oficinaPropriaAtivas"
+      ]
+    },
+    {
+      "cpf_mascara": "004***56",
+      "cpf_hash8": "76546d73",
+      "nome": "Nilza Santos",
+      "role": "operacao",
+      "status": "ativa",
+      "createdAt": "2026-11-10T22:31:27.065Z",
+      "updatedAt": "2026-11-12T14:43:29.364Z",
+      "lastLoginAt": null,
+      "hubRevision": "2026-11-12T14:05:07.256+00:00",
+      "resumo_keys": [
+        "manutencoes",
+        "manutencoesRapidas",
+        "manutencoesAtivas",
+        "manutencoesAtivasAssinatura",
+        "checklistMovimentacoes",
+        "setorMovimentacoes",
+        "oficinaPropriaAtivas"
+      ]
+    },
+    {
+      "cpf_mascara": "000***78",
+      "cpf_hash8": "8d2ccada",
+      "nome": "Plínio Fabrycio Ribeiro da Silva",
+      "role": "owner",
+      "status": "ativa",
+      "createdAt": "2026-11-10T22:31:28.821Z",
+      "updatedAt": "2026-11-12T14:43:29.439Z",
+      "lastLoginAt": null,
+      "hubRevision": "2026-11-12T14:05:07.256+00:00",
+      "resumo_keys": [
+        "manutencoes",
+        "manutencoesRapidas",
+        "manutencoesAtivas",
+        "manutencoesAtivasAssinatura",
+        "checklistMovimentacoes",
+        "setorMovimentacoes",
+        "oficinaPropriaAtivas"
+      ]
+    },
+    {
+      "cpf_mascara": "098***48",
+      "cpf_hash8": "d15ca03b",
+      "nome": "WYLKALINE CONCEIÇÃO",
+      "role": "operacao",
+      "status": "ativa",
+      "createdAt": "2026-11-10T22:31:27.562Z",
+      "updatedAt": "2026-11-12T14:43:29.504Z",
+      "lastLoginAt": "2026-11-11T11:33:44.801Z",
+      "hubRevision": "2026-11-12T14:05:07.256+00:00",
+      "resumo_keys": [
+        "manutencoes",
+        "manutencoesRapidas",
+        "manutencoesAtivas",
+        "manutencoesAtivasAssinatura",
+        "checklistMovimentacoes",
+        "setorMovimentacoes",
+        "oficinaPropriaAtivas"
+      ]
+    }
+  ],
+  "funcionarios": [
+    {
+      "cpf_mascara": "030***30",
+      "nome": "Márcio Santos",
+      "ativo": true,
+      "role": "owner"
+    },
+    {
+      "cpf_mascara": "004***56",
+      "nome": "Nilza Santos",
+      "ativo": true,
+      "role": "operacao"
+    },
+    {
+      "cpf_mascara": "065***40",
+      "nome": "Marcus Santos",
+      "ativo": true,
+      "role": "owner"
+    },
+    {
+      "cpf_mascara": "098***48",
+      "nome": "WYLKALINE CONCEIÇÃO",
+      "ativo": true,
+      "role": "operacao"
+    },
+    {
+      "cpf_mascara": "801***04",
+      "nome": "JESIMIEL DE LIMA MATIAS",
+      "ativo": true,
+      "role": "owner"
+    },
+    {
+      "cpf_mascara": "069***20",
+      "nome": "MARCOS RAFAEL DA SILVA SANTOS",
+      "ativo": true,
+      "role": "owner"
+    },
+    {
+      "cpf_mascara": "986***00",
+      "nome": "IRINALDO DE OLIVEITA TORRES",
+      "ativo": true,
+      "role": "operacao"
+    },
+    {
+      "cpf_mascara": "191***00",
+      "nome": "JOSE CANDIDO DOS SANTOS",
+      "ativo": true,
+      "role": "operacao"
+    },
+    {
+      "cpf_mascara": "057***78",
+      "nome": "LUCELINA DELMONDES DA SILVA",
+      "ativo": true,
+      "role": "operacao"
+    },
+    {
+      "cpf_mascara": "000***78",
+      "nome": "Plínio Fabrycio Ribeiro da Silva",
+      "ativo": true,
+      "role": "owner"
+    }
+  ],
+  "dk_bc_vm": [
+    {
+      "prefixo": "A",
+      "vm_id": "VM-A",
+      "nome_logico": "Maquina virtual A",
+      "status": "preparada",
+      "colaborador_ref": null,
+      "colaborador_ref_mascara": null,
+      "dispositivo_ref": null,
+      "notas": null
+    },
+    {
+      "prefixo": "B",
+      "vm_id": "VM-B",
+      "nome_logico": "Maquina virtual B",
+      "status": "preparada",
+      "colaborador_ref": null,
+      "colaborador_ref_mascara": null,
+      "dispositivo_ref": null,
+      "notas": null
+    },
+    {
+      "prefixo": "C",
+      "vm_id": "VM-C",
+      "nome_logico": "Maquina virtual C",
+      "status": "preparada",
+      "colaborador_ref": null,
+      "colaborador_ref_mascara": null,
+      "dispositivo_ref": null,
+      "notas": null
+    },
+    {
+      "prefixo": "D",
+      "vm_id": "VM-D",
+      "nome_logico": "Maquina virtual D",
+      "status": "preparada",
+      "colaborador_ref": null,
+      "colaborador_ref_mascara": null,
+      "dispositivo_ref": null,
+      "notas": null
+    },
+    {
+      "prefixo": "E",
+      "vm_id": "VM-E",
+      "nome_logico": "Maquina virtual E",
+      "status": "preparada",
+      "colaborador_ref": null,
+      "colaborador_ref_mascara": null,
+      "dispositivo_ref": null,
+      "notas": null
+    },
+    {
+      "prefixo": "F",
+      "vm_id": "VM-F",
+      "nome_logico": "Maquina virtual F",
+      "status": "preparada",
+      "colaborador_ref": null,
+      "colaborador_ref_mascara": null,
+      "dispositivo_ref": null,
+      "notas": null
+    },
+    {
+      "prefixo": "G",
+      "vm_id": "VM-G",
+      "nome_logico": "Maquina virtual G",
+      "status": "preparada",
+      "colaborador_ref": null,
+      "colaborador_ref_mascara": null,
+      "dispositivo_ref": null,
+      "notas": null
+    },
+    {
+      "prefixo": "H",
+      "vm_id": "VM-H",
+      "nome_logico": "Maquina virtual H",
+      "status": "preparada",
+      "colaborador_ref": null,
+      "colaborador_ref_mascara": null,
+      "dispositivo_ref": null,
+      "notas": null
+    },
+    {
+      "prefixo": "I",
+      "vm_id": "VM-I",
+      "nome_logico": "Maquina virtual I",
+      "status": "preparada",
+      "colaborador_ref": null,
+      "colaborador_ref_mascara": null,
+      "dispositivo_ref": null,
+      "notas": null
+    },
+    {
+      "prefixo": "J",
+      "vm_id": "VM-J",
+      "nome_logico": "Maquina virtual J",
+      "status": "preparada",
+      "colaborador_ref": null,
+      "colaborador_ref_mascara": null,
+      "dispositivo_ref": null,
+      "notas": null
+    }
+  ],
+  "bc_state": {
+    "last_bc": "3648",
+    "x_total": "3648",
+    "ultimo": "X003648BC003648",
+    "escopo": "0",
+    "sinal": "10",
+    "entrega": "0",
+    "proj": "0",
+    "prov": "0"
+  },
+  "sinais": [
+    {
+      "prefixo": "A",
+      "last_bc_no": 0,
+      "updated_at": "2026-11-12T04:53:53Z"
+    },
+    {
+      "prefixo": "B",
+      "last_bc_no": 0,
+      "updated_at": "2026-11-12T04:53:53Z"
+    },
+    {
+      "prefixo": "C",
+      "last_bc_no": 0,
+      "updated_at": "2026-11-12T04:53:53Z"
+    },
+    {
+      "prefixo": "D",
+      "last_bc_no": 0,
+      "updated_at": "2026-11-12T04:53:53Z"
+    },
+    {
+      "prefixo": "E",
+      "last_bc_no": 0,
+      "updated_at": "2026-11-12T04:53:53Z"
+    },
+    {
+      "prefixo": "F",
+      "last_bc_no": 0,
+      "updated_at": "2026-11-12T04:53:53Z"
+    },
+    {
+      "prefixo": "G",
+      "last_bc_no": 0,
+      "updated_at": "2026-11-12T04:53:53Z"
+    },
+    {
+      "prefixo": "H",
+      "last_bc_no": 0,
+      "updated_at": "2026-11-12T04:53:53Z"
+    },
+    {
+      "prefixo": "I",
+      "last_bc_no": 0,
+      "updated_at": "2026-11-12T04:53:53Z"
+    },
+    {
+      "prefixo": "J",
+      "last_bc_no": 0,
+      "updated_at": "2026-11-12T04:53:53Z"
+    }
+  ],
+  "sync_state_cols": [
+    "erro:psqlRemote: psql:C:/Users/marci/OneDrive/Documentos/CURSOR DK/grupodkempreendimentos/artifacts/bc-tests/_inv-q-179449474"
+  ],
+  "sync_prefixes": [],
+  "cruzamento": [
+    {
+      "colaborador": "IRINALDO DE OLIVEITA TORRES",
+      "cpf_mascara": "986***00",
+      "cpf_hash8": "d1fc0488",
+      "vm_original": "VM Redis (986***00)",
+      "vm_status": "ativa",
+      "role": "operacao",
+      "cadastrado_funcionario": true,
+      "funcionario_ativo": true,
+      "letra_bc_atual": null,
+      "situacao_vinculo_bc": "sem_correspondencia_historica_a_j"
+    },
+    {
+      "colaborador": "JESIMIEL DE LIMA MATIAS",
+      "cpf_mascara": "801***04",
+      "cpf_hash8": "cfea48a9",
+      "vm_original": "VM Redis (801***04)",
+      "vm_status": "ativa",
+      "role": "owner",
+      "cadastrado_funcionario": true,
+      "funcionario_ativo": true,
+      "letra_bc_atual": null,
+      "situacao_vinculo_bc": "sem_correspondencia_historica_a_j"
+    },
+    {
+      "colaborador": "JOSE CANDIDO DOS SANTOS",
+      "cpf_mascara": "191***00",
+      "cpf_hash8": "66f38c14",
+      "vm_original": "VM Redis (191***00)",
+      "vm_status": "ativa",
+      "role": "operacao",
+      "cadastrado_funcionario": true,
+      "funcionario_ativo": true,
+      "letra_bc_atual": null,
+      "situacao_vinculo_bc": "sem_correspondencia_historica_a_j"
+    },
+    {
+      "colaborador": "LUCELINA DELMONDES DA SILVA",
+      "cpf_mascara": "057***78",
+      "cpf_hash8": "9e0c742b",
+      "vm_original": "VM Redis (057***78)",
+      "vm_status": "ativa",
+      "role": "operacao",
+      "cadastrado_funcionario": true,
+      "funcionario_ativo": true,
+      "letra_bc_atual": null,
+      "situacao_vinculo_bc": "sem_correspondencia_historica_a_j"
+    },
+    {
+      "colaborador": "Márcio Santos",
+      "cpf_mascara": "030***30",
+      "cpf_hash8": "b1b21aa9",
+      "vm_original": "VM Redis (030***30)",
+      "vm_status": "ativa",
+      "role": "owner",
+      "cadastrado_funcionario": true,
+      "funcionario_ativo": true,
+      "letra_bc_atual": null,
+      "situacao_vinculo_bc": "sem_correspondencia_historica_a_j"
+    },
+    {
+      "colaborador": "MARCOS RAFAEL DA SILVA SANTOS",
+      "cpf_mascara": "069***20",
+      "cpf_hash8": "4d49e33a",
+      "vm_original": "VM Redis (069***20)",
+      "vm_status": "ativa",
+      "role": "owner",
+      "cadastrado_funcionario": true,
+      "funcionario_ativo": true,
+      "letra_bc_atual": null,
+      "situacao_vinculo_bc": "sem_correspondencia_historica_a_j"
+    },
+    {
+      "colaborador": "Marcus Santos",
+      "cpf_mascara": "065***40",
+      "cpf_hash8": "d2fd4e74",
+      "vm_original": "VM Redis (065***40)",
+      "vm_status": "ativa",
+      "role": "owner",
+      "cadastrado_funcionario": true,
+      "funcionario_ativo": true,
+      "letra_bc_atual": null,
+      "situacao_vinculo_bc": "sem_correspondencia_historica_a_j"
+    },
+    {
+      "colaborador": "Nilza Santos",
+      "cpf_mascara": "004***56",
+      "cpf_hash8": "76546d73",
+      "vm_original": "VM Redis (004***56)",
+      "vm_status": "ativa",
+      "role": "operacao",
+      "cadastrado_funcionario": true,
+      "funcionario_ativo": true,
+      "letra_bc_atual": null,
+      "situacao_vinculo_bc": "sem_correspondencia_historica_a_j"
+    },
+    {
+      "colaborador": "Plínio Fabrycio Ribeiro da Silva",
+      "cpf_mascara": "000***78",
+      "cpf_hash8": "8d2ccada",
+      "vm_original": "VM Redis (000***78)",
+      "vm_status": "ativa",
+      "role": "owner",
+      "cadastrado_funcionario": true,
+      "funcionario_ativo": true,
+      "letra_bc_atual": null,
+      "situacao_vinculo_bc": "sem_correspondencia_historica_a_j"
+    },
+    {
+      "colaborador": "WYLKALINE CONCEIÇÃO",
+      "cpf_mascara": "098***48",
+      "cpf_hash8": "d15ca03b",
+      "vm_original": "VM Redis (098***48)",
+      "vm_status": "ativa",
+      "role": "operacao",
+      "cadastrado_funcionario": true,
+      "funcionario_ativo": true,
+      "letra_bc_atual": null,
+      "situacao_vinculo_bc": "sem_correspondencia_historica_a_j"
+    }
+  ],
+  "propostas_associacao": [
+    {
+      "colaborador": "IRINALDO DE OLIVEITA TORRES",
+      "cpf_mascara": "986***00",
+      "cpf_hash8": "d1fc0488",
+      "vm_original": "VM Redis (986***00)",
+      "letra_bc_proposta": null,
+      "motivo": "sem_correspondencia_historica_comprovada",
+      "requer_aprovacao": true
+    },
+    {
+      "colaborador": "JESIMIEL DE LIMA MATIAS",
+      "cpf_mascara": "801***04",
+      "cpf_hash8": "cfea48a9",
+      "vm_original": "VM Redis (801***04)",
+      "letra_bc_proposta": null,
+      "motivo": "sem_correspondencia_historica_comprovada",
+      "requer_aprovacao": true
+    },
+    {
+      "colaborador": "JOSE CANDIDO DOS SANTOS",
+      "cpf_mascara": "191***00",
+      "cpf_hash8": "66f38c14",
+      "vm_original": "VM Redis (191***00)",
+      "letra_bc_proposta": null,
+      "motivo": "sem_correspondencia_historica_comprovada",
+      "requer_aprovacao": true
+    },
+    {
+      "colaborador": "LUCELINA DELMONDES DA SILVA",
+      "cpf_mascara": "057***78",
+      "cpf_hash8": "9e0c742b",
+      "vm_original": "VM Redis (057***78)",
+      "letra_bc_proposta": null,
+      "motivo": "sem_correspondencia_historica_comprovada",
+      "requer_aprovacao": true
+    },
+    {
+      "colaborador": "Márcio Santos",
+      "cpf_mascara": "030***30",
+      "cpf_hash8": "b1b21aa9",
+      "vm_original": "VM Redis (030***30)",
+      "letra_bc_proposta": null,
+      "motivo": "sem_correspondencia_historica_comprovada",
+      "requer_aprovacao": true
+    },
+    {
+      "colaborador": "MARCOS RAFAEL DA SILVA SANTOS",
+      "cpf_mascara": "069***20",
+      "cpf_hash8": "4d49e33a",
+      "vm_original": "VM Redis (069***20)",
+      "letra_bc_proposta": null,
+      "motivo": "sem_correspondencia_historica_comprovada",
+      "requer_aprovacao": true
+    },
+    {
+      "colaborador": "Marcus Santos",
+      "cpf_mascara": "065***40",
+      "cpf_hash8": "d2fd4e74",
+      "vm_original": "VM Redis (065***40)",
+      "letra_bc_proposta": null,
+      "motivo": "sem_correspondencia_historica_comprovada",
+      "requer_aprovacao": true
+    },
+    {
+      "colaborador": "Nilza Santos",
+      "cpf_mascara": "004***56",
+      "cpf_hash8": "76546d73",
+      "vm_original": "VM Redis (004***56)",
+      "letra_bc_proposta": null,
+      "motivo": "sem_correspondencia_historica_comprovada",
+      "requer_aprovacao": true
+    },
+    {
+      "colaborador": "Plínio Fabrycio Ribeiro da Silva",
+      "cpf_mascara": "000***78",
+      "cpf_hash8": "8d2ccada",
+      "vm_original": "VM Redis (000***78)",
+      "letra_bc_proposta": null,
+      "motivo": "sem_correspondencia_historica_comprovada",
+      "requer_aprovacao": true
+    },
+    {
+      "colaborador": "WYLKALINE CONCEIÇÃO",
+      "cpf_mascara": "098***48",
+      "cpf_hash8": "d15ca03b",
+      "vm_original": "VM Redis (098***48)",
+      "letra_bc_proposta": null,
+      "motivo": "sem_correspondencia_historica_comprovada",
+      "requer_aprovacao": true
+    }
+  ],
+  "letras_livres": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "E",
+    "F",
+    "G",
+    "H",
+    "I",
+    "J"
+  ],
+  "conflitos": {
+    "bc_com_colaborador_ref": 0,
+    "dois_colabs_mesma_letra": [],
+    "dois_letras_mesmo_colab": [],
+    "cpf_vm_sem_funcionario": [],
+    "funcionario_sem_vm": []
+  },
+  "conclusao": {
+    "associacoes_historicas_comprovadas": 0,
+    "podem_efetivar_agora": 0,
+    "dependem_aprovacao": 10,
+    "gravacao_oficial_autorizada_automaticamente": false,
+    "motivo": "Nenhuma correspondência histórica CPF↔letra A–J em dk_bc_vm; letras livres A–J. Proposta sem atribuição arbitrária — aguardar aprovação do proprietário."
+  }
+}

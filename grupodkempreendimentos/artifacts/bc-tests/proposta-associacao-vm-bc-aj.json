@@ -1,0 +1,24 @@
+{
+  "titulo": "PROPOSTA DE ASSOCIAÇÃO VM REDIS ↔ LETRA BC A–J",
+  "status": "aguardando_aprovacao_proprietario",
+  "regra": "Sem correspondência histórica comprovada CPF↔letra. Letras NÃO foram atribuídas por ordem de cadastro, menu ou nome.",
+  "letras_disponiveis": ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"],
+  "central_bc": {
+    "last_bc_no": 3648,
+    "ultimo_codigo_oficial": "X003648BC003648",
+    "historicos_x": 3648
+  },
+  "linhas": [
+    { "colaborador": "IRINALDO DE OLIVEITA TORRES", "cpf_mascara": "986***00", "vm_original": "VM Redis ativa", "letra_bc_proposta": null, "situacao": "aguardando_aprovacao" },
+    { "colaborador": "JESIMIEL DE LIMA MATIAS", "cpf_mascara": "801***04", "vm_original": "VM Redis ativa", "letra_bc_proposta": null, "situacao": "aguardando_aprovacao" },
+    { "colaborador": "JOSE CANDIDO DOS SANTOS", "cpf_mascara": "191***00", "vm_original": "VM Redis ativa", "letra_bc_proposta": null, "situacao": "aguardando_aprovacao" },
+    { "colaborador": "LUCELINA DELMONDES DA SILVA", "cpf_mascara": "057***78", "vm_original": "VM Redis ativa", "letra_bc_proposta": null, "situacao": "aguardando_aprovacao" },
+    { "colaborador": "Márcio Santos", "cpf_mascara": "030***30", "vm_original": "VM Redis ativa", "letra_bc_proposta": null, "situacao": "aguardando_aprovacao" },
+    { "colaborador": "MARCOS RAFAEL DA SILVA SANTOS", "cpf_mascara": "069***20", "vm_original": "VM Redis ativa", "letra_bc_proposta": null, "situacao": "aguardando_aprovacao" },
+    { "colaborador": "Marcus Santos", "cpf_mascara": "065***40", "vm_original": "VM Redis ativa", "letra_bc_proposta": null, "situacao": "aguardando_aprovacao" },
+    { "colaborador": "Nilza Santos", "cpf_mascara": "004***56", "vm_original": "VM Redis ativa", "letra_bc_proposta": null, "situacao": "aguardando_aprovacao" },
+    { "colaborador": "Plínio Fabrycio Ribeiro da Silva", "cpf_mascara": "000***78", "vm_original": "VM Redis ativa", "letra_bc_proposta": null, "situacao": "aguardando_aprovacao" },
+    { "colaborador": "WYLKALINE CONCEIÇÃO", "cpf_mascara": "098***48", "vm_original": "VM Redis ativa", "letra_bc_proposta": null, "situacao": "aguardando_aprovacao" }
+  ],
+  "pedido_ao_proprietario": "Indicar, para cada colaborador, a letra A–J definitiva. Após aprovação expressa, efetivar com dk_bc_vm_vincular_colaborador (auditoria + unicidade)."
+}

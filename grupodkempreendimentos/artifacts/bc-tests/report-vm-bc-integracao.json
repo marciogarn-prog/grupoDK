@@ -1,0 +1,51 @@
+{
+  "started_at": "2026-11-12T14:50:36.993Z",
+  "comando": "INTEGRACAO_VM_BC_AJ",
+  "branch": "fix/reduzir-espera-nuvem",
+  "tests": {
+    "vincular_ok": true,
+    "idempotente": true,
+    "bloqueia_segunda_pessoa_mesma_letra": true,
+    "bloqueia_duas_letras_mesmo_colab": true,
+    "bloqueia_x": true,
+    "exige_aprovacao": true,
+    "rollback_isolado": true,
+    "menu_status": true,
+    "x_3648": true
+  },
+  "gate": {
+    "isolado_ok": true,
+    "official_schema_ok": true
+  },
+  "vinculos_efetivados_oficial": 0,
+  "propostas_aguardando_aprovacao": true,
+  "dump": {
+    "ok": true,
+    "path": "C:\\Users\\marci\\AppData\\Local\\DK-BC-BACKUP\\bc-vm-integracao\\grupodk-portal-pre-vm-int-2026-11-12T14-50-41-663Z.dump",
+    "bytes": 20847622,
+    "sha256": "459b1ca4d7261437a3516fcdb3bb92697c4a045b8a0445d74e268401679bfca2"
+  },
+  "restore": {
+    "ok": true,
+    "status": 1
+  },
+  "official_before": [
+    "colab|0",
+    "x|3648",
+    "last|3648"
+  ],
+  "propostas_artifact": 10,
+  "nota_propostas": "Propostas com letra=null ficam no artefacto JSON; não se atribui A–J sem aprovação. Schema oficial preparado sem vínculos.",
+  "official_after": [
+    "colab|0",
+    "x|3648",
+    "last|3648",
+    "fn|2",
+    "audit_tbl|t",
+    "prop_tbl|t"
+  ],
+  "deploy": false,
+  "merge_main": false,
+  "worker_sync": false,
+  "finished_at": "2026-11-12T14:52:33.570Z"
+}

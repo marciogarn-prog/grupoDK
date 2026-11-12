@@ -1,0 +1,40 @@
+RESPOSTA CURSOR — INTEGRAÇÃO DAS VMs EXISTENTES COM BC A–J
+
+| Colaborador | VM original | Letra BC | Situação |
+|---|---|---|---|
+| IRINALDO DE OLIVEITA TORRES | VM Redis ativa (986***00) | — | aguardando aprovação (sem correspondência histórica) |
+| JESIMIEL DE LIMA MATIAS | VM Redis ativa (801***04) | — | aguardando aprovação (sem correspondência histórica) |
+| JOSE CANDIDO DOS SANTOS | VM Redis ativa (191***00) | — | aguardando aprovação (sem correspondência histórica) |
+| LUCELINA DELMONDES DA SILVA | VM Redis ativa (057***78) | — | aguardando aprovação (sem correspondência histórica) |
+| Márcio Santos | VM Redis ativa (030***30) | — | aguardando aprovação (sem correspondência histórica) |
+| MARCOS RAFAEL DA SILVA SANTOS | VM Redis ativa (069***20) | — | aguardando aprovação (sem correspondência histórica) |
+| Marcus Santos | VM Redis ativa (065***40) | — | aguardando aprovação (sem correspondência histórica) |
+| Nilza Santos | VM Redis ativa (004***56) | — | aguardando aprovação (sem correspondência histórica) |
+| Plínio Fabrycio Ribeiro da Silva | VM Redis ativa (000***78) | — | aguardando aprovação (sem correspondência histórica) |
+| WYLKALINE CONCEIÇÃO | VM Redis ativa (098***48) | — | aguardando aprovação (sem correspondência histórica) |
+
+1. Quantidade de VMs antigas localizadas: 10 (Redis dk:portal:vms:indice:v1; seq=1515; todas status=ativa)
+2. Quantidade de colaboradores efetivamente vinculados (BC): 0
+3. Associações antigas comprovadas: 10 VMs Redis ↔ 10 entradas dk_funcionarios_access (mesmo CPF); nenhuma letra A–J histórica encontrada
+4. Associações A–J já existentes ou propostas: existentes=0; propostas=10 com letra=null (artefacto proposta-associacao-vm-bc-aj.json); letras livres A–J
+5. Conflitos de identidade encontrados: nenhum (0 letras ocupadas; 0 CPF com duas letras; 0 VM Redis sem funcionário; 0 funcionário sem VM no cruzamento atual)
+6. Quantidade de vínculos efetivados com segurança no oficial: 0 (bloqueado até aprovação expressa do proprietário)
+7. Vínculos que dependem de aprovação: 10 (todos) — proprietário deve indicar a letra A–J de cada colaborador
+8. Estado dos 3.648 códigos históricos X: intactos (x_total=3648; último oficial X003648BC003648; contador BC=3648)
+9. Situação da sincronização BC de cada VM: todas as letras A–J em dk_bc_vm status=preparada, colaborador_ref=null, sinal last_bc_no=0, entregas=0, projeção=0 → situacao_sync=nao_configurada (sem declaração de atualizada)
+10. Arquivos / testes / branch / commit:
+    - supabase/dk-bc-vm-vinculo-colaborador.sql (+ rollback)
+    - scripts/dk-bc-vm-integracao-inventario.mjs
+    - scripts/dk-bc-vm-integracao-validacao.mjs
+    - lib/dk-bc-vm-status-menu.cjs
+    - api/dk-maquina-virtual.js (enriquece lista com bc.*)
+    - portal-maquina-virtual.js (exibe VM-X — Nome / BC / situação quando houver vínculo)
+    - artifacts: inventario-vm-bc-integracao.json, proposta-associacao-vm-bc-aj.json, report-vm-bc-integracao.json
+    - Testes isolados OK: vincular, idempotência, bloqueio 2ª pessoa na letra, bloqueio 2 letras no CPF, anti-X, exige aprovação, rollback, menu 10|nao_configurada, X=3648
+    - Backup: dump 20.847.622 B; SHA-256=459b1ca4d7261437a3516fcdb3bb92697c4a045b8a0445d74e268401679bfca2
+    - PostgreSQL oficial: schema/funções/auditoria aplicados; colaborador_ref permanece NULL em A–J
+    - Branch: fix/reduzir-espera-nuvem
+    - Commit: (preencher após commit)
+    - Sem deploy, sem merge main, sem worker, sem espelhamento operacional Redis→PG
+
+PEDIDO AO PROPRIETÁRIO: devolver a tabela com a letra A–J escolhida por colaborador para efetivação segura via dk_bc_vm_vincular_colaborador.
