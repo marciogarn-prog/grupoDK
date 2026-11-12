@@ -42,7 +42,7 @@ Arquivos modificados/criados (desta padronização):
 - artifacts/bc-tests/report-padronizacao-oficial.json
 - artifacts/bc-tests/RESPOSTA-CURSOR-PADRONIZACAO-OFICIAL.txt
 
-Commit e branch: fix/reduzir-espera-nuvem (hash abaixo após commit)
+Commit e branch: fix/reduzir-espera-nuvem @ 732c3b6e48339a1d4f945c61cd41ff8b22256b05
 Pendências de implantação: deploy/front ainda não publica PDF/APIs atualizados; VMs continuam preparada (não ativadas); worker de sync não iniciado; classificação empresa/filial dos 3648 permanece pendente (comando 10)
 Confirmação de ausência de deploy e alterações operacionais: sem deploy; sem merge em main; sem ativar colaboradores/VMs; sem worker; sem renumerar BC; sem criar VM-X; sem alterar cadastros/contratos/classificação; rotina 02h não alterada
 
