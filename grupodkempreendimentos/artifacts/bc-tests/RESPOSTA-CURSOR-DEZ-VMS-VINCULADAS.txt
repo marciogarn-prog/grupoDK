@@ -1,4 +1,4 @@
-RESPOSTA CURSOR — DEZ VMs VINCULADAS DEFINITIVAMENTE AO BC
+﻿RESPOSTA CURSOR — DEZ VMs VINCULADAS DEFINITIVAMENTE AO BC
 
 | Letra | Colaborador | CPF | Situação |
 |---|---|---|---|
@@ -26,4 +26,5 @@ Status VMs BC: permanecem preparada (não ativadas)
 Worker/deploy/merge: não executados
 Redis VMs originais: não alteradas
 Branch: fix/reduzir-espera-nuvem
-Commit: (preencher após commit)
+Commit: ca5844c9199a7b099ff63cc088ac341c1bd01c88
+
