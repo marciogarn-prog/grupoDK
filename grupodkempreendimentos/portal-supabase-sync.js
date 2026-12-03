@@ -6339,21 +6339,163 @@
     return parts.length ? parts.join(" · ") : Object.keys(counts).length ? "dados na nuvem" : "";
   }
 
+  /** Contagem oficial da frota (PG dk_veiculos) — prevalece sobre meta antiga do backup. */
+  async function fetchOfficialVehicleCount() {
+    try {
+      const origin = String(window.location.origin || "").replace(/\/$/, "");
+      const base = origin && origin !== "null" ? origin : "";
+      const res = await fetchWithCloudTimeout(
+        `${base}/api/cadastro-veiculos?nocache=${Date.now()}`,
+        { method: "GET", cache: "no-store", headers: dkCloudFetchHeaders() },
+        8000
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !Array.isArray(data?.data)) return null;
+      return data.data.length;
+    } catch {
+      return null;
+    }
+  }
+
+  function classifyVehicleTipoResumo(v) {
+    const tag = String(v?.tag || v?.codigo || "")
+      .toUpperCase()
+      .replace(/\s+/g, "")
+      .replace(/-/g, "");
+    if (/^DKCR|^DKCA/.test(tag)) return "CARRO";
+    if (/^DKMT|^DKMM/.test(tag)) return "MOTO";
+    const tipo = String(v?.tipo || v?.tipoVeiculo || "").toUpperCase();
+    if (tipo.includes("CARRO")) return "CARRO";
+    if (tipo.includes("MOTO")) return "MOTO";
+    return "OUTRO";
+  }
+
+  async function fetchOfficialFleetBreakdown() {
+    try {
+      const origin = String(window.location.origin || "").replace(/\/$/, "");
+      const base = origin && origin !== "null" ? origin : "";
+      const res = await fetchWithCloudTimeout(
+        `${base}/api/cadastro-veiculos?nocache=${Date.now()}`,
+        { method: "GET", cache: "no-store", headers: dkCloudFetchHeaders() },
+        8000
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !Array.isArray(data?.data)) return null;
+      let carros = 0;
+      let motos = 0;
+      for (const v of data.data) {
+        const t = classifyVehicleTipoResumo(v);
+        if (t === "CARRO") carros += 1;
+        else if (t === "MOTO") motos += 1;
+      }
+      return { total: data.data.length, carros, motos, source: data.source || "dk_veiculos" };
+    } catch {
+      return null;
+    }
+  }
+
   let lastBackupMetaCache = null;
+
+  function escapeHtmlBackupResumo(s) {
+    return String(s ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function formatarLinhaUltimaAtualizacaoSistema(meta) {
+    const u = meta && meta.ultima_atualizacao && typeof meta.ultima_atualizacao === "object"
+      ? meta.ultima_atualizacao
+      : null;
+    const quando = formatBackupBrDateTime((u && u.at) || (meta && (meta.revision || meta.updated_at)) || "");
+    const nome = String((u && u.nome) || "").trim();
+    if (nome && quando && quando !== "—") {
+      return `Última atualização no sistema: <strong>${escapeHtmlBackupResumo(nome)}</strong> em <strong>${escapeHtmlBackupResumo(quando)}</strong>.`;
+    }
+    if (quando && quando !== "—") {
+      return `Última atualização no sistema: <strong>${escapeHtmlBackupResumo(quando)}</strong> (operador ainda não registado nesta revisão).`;
+    }
+    return "Última atualização no sistema: sem registo.";
+  }
+
+  async function fetchCloudSnapshotMeta() {
+    if (cloudSyncIsHalted() || !hasUsableCloudToken()) return null;
+    if (snapshotAutomaticoPausado() && cloudBaseRevision) {
+      return { revision: cloudBaseRevision, updated_at: cloudBaseRevision, ultima_atualizacao: null };
+    }
+    const urls = resolveRedundantSnapshotApiUrls();
+    for (let i = 0; i < urls.length; i += 1) {
+      const join = urls[i].includes("?") ? "&" : "?";
+      try {
+        const res = await fetchWithCloudTimeout(
+          `${urls[i]}${join}meta=1&nocache=${Date.now()}`,
+          { method: "GET", cache: "no-store", headers: dkCloudGetHeaders() },
+          8000
+        );
+        guardarEtagResposta(res);
+        if (res.status === 304) {
+          registrarSnapshotOk();
+          return {
+            revision: cloudBaseRevision || "",
+            updated_at: cloudBaseRevision || "",
+            ultima_atualizacao: window.__DK_CLOUD_ULTIMA_ATUALIZACAO || null,
+          };
+        }
+        const data = await res.json().catch(() => ({}));
+        if (snapshotHttpInstavel(res.status)) {
+          registrarSnapshotFalha(res, data);
+          return null;
+        }
+        if (!res.ok || data?.success !== true) continue;
+        const rev = String(data.revision || data.updated_at || "").trim();
+        if (rev) {
+          cloudBaseRevision = rev;
+          try {
+            window.__DK_CLOUD_REVISION = rev;
+          } catch {
+            /* ignore */
+          }
+        }
+        try {
+          window.__DK_CLOUD_ULTIMA_ATUALIZACAO = data.ultima_atualizacao || null;
+        } catch {
+          /* ignore */
+        }
+        registrarSnapshotOk();
+        return data;
+      } catch {
+        registrarSnapshotFalha(null, null);
+        return null;
+      }
+    }
+    return null;
+  }
 
   async function refreshLiveCloudStamp() {
     const el = document.getElementById("dk-cloud-oficial-agora");
     if (!el) return;
     try {
-      const rev = await fetchCloudSnapshotRevision();
-      if (!rev) {
-        el.textContent = "Nuvem oficial: sem hora de atualização.";
-        return;
+      const [meta, frota] = await Promise.all([fetchCloudSnapshotMeta(), fetchOfficialFleetBreakdown()]);
+      const linhas = [];
+      if (meta && (meta.revision || meta.updated_at || meta.ultima_atualizacao)) {
+        linhas.push(formatarLinhaUltimaAtualizacaoSistema(meta));
+      } else {
+        linhas.push("Última atualização no sistema: sem hora de atualização.");
       }
-      el.textContent = `Nuvem oficial (Redis): atualizada em ${formatBackupBrDateTime(rev)}. O quadro acima é só o backup por e-mail.`;
+      if (frota && frota.total != null) {
+        linhas.push(
+          `Frota oficial na nuvem: <strong>${frota.total} veículos</strong>` +
+            (frota.carros != null && frota.motos != null
+              ? ` (${frota.carros} carros · ${frota.motos} motos)`
+              : "") +
+            "."
+        );
+      }
+      el.innerHTML = linhas.join("<br>");
     } catch (e) {
       console.warn("[DK cloud] hora oficial", e);
-      el.textContent = "Nuvem oficial: não foi possível consultar agora.";
+      el.textContent = "Última atualização no sistema: não foi possível consultar agora.";
     }
   }
 
@@ -6365,10 +6507,13 @@
     textEl.textContent = "A carregar…";
     panel.classList.remove("dk-backup-last-info--ok", "dk-backup-last-info--empty");
     try {
-      const res = await fetch(resolveBackupLatestApiUrl(false), {
-        method: "GET",
-        headers: dkCloudFetchHeaders(),
-      });
+      const [res, veiOficial] = await Promise.all([
+        fetch(resolveBackupLatestApiUrl(false), {
+          method: "GET",
+          headers: dkCloudFetchHeaders(),
+        }),
+        fetchOfficialVehicleCount(),
+      ]);
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok || !data.hasBackup || !data.meta) {
         lastBackupMetaCache = null;
@@ -6379,7 +6524,13 @@
       }
       lastBackupMetaCache = data.meta;
       const when = formatBackupBrDateTime(data.meta.emailSentAt || data.meta.exportedAtBr);
-      const counts = summarizeBackupCounts(data.meta.counts);
+      const countsObj = { ...(data.meta.counts || {}) };
+      /* Frota oficial (PG) prevalece — evita o painel ficar preso em 199 do backup das 02:00. */
+      if (veiOficial != null) {
+        countsObj.dk_veiculos_cadastro = veiOficial;
+        countsObj.dk_portal_veiculos_cadastro = veiOficial;
+      }
+      const counts = summarizeBackupCounts(countsObj);
       const envLabel = dkSnapshotLabel() === "demo" ? "Demo" : "Oficial";
       const to = data.meta.emailTo
         ? Array.isArray(data.meta.emailTo)

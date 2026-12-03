@@ -2728,6 +2728,31 @@
       }
     },
     {
+      "id": "quadro-resumo-ultima-atualizacao-operador",
+      "descricao": "No quadro resumo da Área da equipa (ao lado de Guardar/Carregar/Backup), o sistema informa quem fez a última atualização no sistema e a que horas (nome do operador + data/hora). Mostra também a frota oficial na nuvem (total de veículos, carros e motos) a partir de /api/cadastro-veiculos, para não ficar preso na contagem antiga do backup das 02:00. O bloco do último backup por e-mail continua abaixo e usa a mesma contagem oficial de veículos.",
+      "ficheiros": {
+        "index.html": [
+          "dk-backup-last-info",
+          "Resumo da nuvem",
+          "dk-cloud-oficial-agora",
+          "Último backup enviado"
+        ],
+        "portal-supabase-sync.js": [
+          "formatarLinhaUltimaAtualizacaoSistema",
+          "fetchCloudSnapshotMeta",
+          "Última atualização no sistema",
+          "Frota oficial na nuvem",
+          "fetchOfficialFleetBreakdown",
+          "fetchOfficialVehicleCount"
+        ],
+        "api/dk-cloud-snapshot.js": [
+          "montarUltimaAtualizacaoSnapshot",
+          "_dk_ultima_atualizacao_v1",
+          "ultima_atualizacao"
+        ]
+      }
+    },
+    {
       "id": "plataforma-windows-android",
       "descricao": "No login da empresa o sistema pergunta a plataforma: Windows (computador, área completa) ou Android (celular, somente visualização). Uma versão não altera a outra. No Android celular nada é lançado nem cadastrado. Só o Administrador CEO entra no app da empresa pelo celular. Fora o CEO, os clientes só acessam a versão App Android (Área do Cliente).",
       "ficheiros": {
