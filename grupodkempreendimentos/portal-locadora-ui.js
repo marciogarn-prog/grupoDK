@@ -30194,6 +30194,80 @@
     loc.portalPagamentosAuditoria = mergeFn ? mergeFn([prev, [item]]) : prev.concat([item]);
   }
 
+  function portalNovoOperationIdPagamento() {
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
+    return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+      const r = (Math.random() * 16) | 0;
+      const v = c === "x" ? r : (r & 0x3) | 0x8;
+      return v.toString(16);
+    });
+  }
+
+  /**
+   * Apagar no ecrã sem remover em dk_pagamento_locacao faz o detalhe PG
+   * reintroduzir o lançamento na próxima abertura (hidratarPagamentosNoLoc).
+   */
+  async function portalConfirmarApagarPagamentoNoServidor(numeroContratoNorm, entry) {
+    const nc = normPortalNumeroContrato(numeroContratoNorm);
+    const proto = portalProtocoloLancamentoKey(entry);
+    if (!nc || !proto) return { ok: false, msg: "Não foi possível identificar o pagamento na nuvem." };
+    const headers = typeof window.__DK_portalApiHeaders === "function" ? window.__DK_portalApiHeaders() : {};
+    let lista;
+    try {
+      const r = await fetch(
+        "/api/dk-pagamento-locacao?numeroContrato=" + encodeURIComponent(nc) + "&nocache=" + Date.now(),
+        { method: "GET", cache: "no-store", headers }
+      );
+      lista = await r.json().catch(() => ({}));
+      if (!r.ok || lista?.ok === false) {
+        return { ok: false, msg: String(lista?.message || lista?.reason || MSG_LANC_SERVIDOR_NAO_CONFIRMOU) };
+      }
+    } catch {
+      return { ok: false, msg: MSG_LANC_SERVIDOR_NAO_CONFIRMOU };
+    }
+    const pagamentos = Array.isArray(lista?.pagamentos) ? lista.pagamentos : [];
+    const records = Array.isArray(lista?.records) ? lista.records : [];
+    const idx = pagamentos.findIndex((p) => portalProtocoloLancamentoKey(p) === proto);
+    if (idx < 0) return { ok: true, skipped: true };
+    const meta = records[idx] || {};
+    const id = String(meta.id || "").trim();
+    const version = Number(meta.version);
+    if (!id || !Number.isInteger(version) || version < 1) {
+      return { ok: false, msg: "Não foi possível localizar a versão do pagamento na nuvem." };
+    }
+    try {
+      const r = await fetch("/api/dk-pagamento-locacao", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...headers },
+        body: JSON.stringify({
+          operacao: "remove",
+          numeroContrato: nc,
+          id,
+          version,
+          operation_id: portalNovoOperationIdPagamento(),
+          pagamento: {
+            data: String(entry?.data || "").trim(),
+            valor: Number(entry?.valor) || 0,
+            protocoloLancamento: proto,
+          },
+          removido: true,
+        }),
+        cache: "no-store",
+      });
+      const data = await r.json().catch(() => ({}));
+      if (r.ok && (data.ok === true || data.success === true || data.removido === true || data.idempotent === true)) {
+        return { ok: true, data };
+      }
+      return {
+        ok: false,
+        msg: String(data?.message || data?.reason || MSG_LANC_SERVIDOR_NAO_CONFIRMOU),
+        data,
+      };
+    } catch {
+      return { ok: false, msg: MSG_LANC_SERVIDOR_NAO_CONFIRMOU };
+    }
+  }
+
   async function portalConfirmarLancamentoNoServidorAntesDeGravar(loc, entry) {
     const proto = String(entry?.protocoloLancamento || "").trim();
     if (!proto) return { ok: false, servidor: false, msg: MSG_LANC_SERVIDOR_NAO_CONFIRMOU };
@@ -30768,14 +30842,23 @@
         if (msg) msg.textContent = "Não foi possível identificar o pagamento.";
         return;
       }
+      const rowDel = (lancs || []).find((x) => portalProtocoloLancamentoKey(x) === proto);
       openPortalLancAluguelConfirmModal("Apagar este lançamento?", () => {
-        if (apagarPortalLancamentoAluguelPorProtocolo(cpf, nc, proto)) {
-          const refreshed = getPortalLocacaoLancAluguelAtual();
-          if (refreshed) applyOperacaoLancamentoAluguelFromLoc(refreshed);
-          if (msg) msg.textContent = "Pagamento removido.";
-        } else if (msg) {
-          msg.textContent = "Não foi possível apagar o pagamento.";
-        }
+        void (async () => {
+          if (msg) msg.textContent = "A apagar na nuvem…";
+          const nuvem = await portalConfirmarApagarPagamentoNoServidor(nc, rowDel || { protocoloLancamento: proto });
+          if (!nuvem.ok) {
+            if (msg) msg.textContent = nuvem.msg || "A nuvem não confirmou o apagar. Nada foi removido.";
+            return;
+          }
+          if (apagarPortalLancamentoAluguelPorProtocolo(cpf, nc, proto)) {
+            const refreshed = getPortalLocacaoLancAluguelAtual();
+            if (refreshed) applyOperacaoLancamentoAluguelFromLoc(refreshed);
+            if (msg) msg.textContent = "Pagamento removido.";
+          } else if (msg) {
+            msg.textContent = "Removido na nuvem, mas a lista local não atualizou — recarregue o contrato.";
+          }
+        })();
       });
       return;
     }
@@ -31609,6 +31692,22 @@
         skipProtoLista: true,
         semAutopreencher: true,
       });
+    }
+    const rot = document.getElementById("operacaoInlineRelatorioRotatividade");
+    if (rot && !rot.classList.contains("hidden")) {
+      try {
+        renderOperacaoRelatorioRotatividade();
+      } catch (e) {
+        console.warn("[DK portal] repintar rotatividade após sync", e);
+      }
+    }
+    const ina = document.getElementById("operacaoInlineRelatorioInatividade");
+    if (ina && !ina.classList.contains("hidden")) {
+      try {
+        renderOperacaoRelatorioInatividade();
+      } catch (e) {
+        console.warn("[DK portal] repintar inatividade após sync", e);
+      }
     }
   });
   refreshOperacaoLocacaoProtocoloPicker({ force: true });
@@ -33009,6 +33108,57 @@
       .join("");
   }
 
+  async function portalEnsureLocacoesParaRelatoriosOperacao(_opts) {
+    const hint =
+      document.getElementById("operacaoRotatividadeHint") ||
+      document.getElementById("operacaoInatividadeHint");
+    const prevHint = hint ? String(hint.textContent || "") : "";
+    if (hint) hint.textContent = "A carregar locações do servidor…";
+    try {
+      if (
+        window.__DK_LOCACAO_PG === true &&
+        typeof window.__DK_locacaoPgRecarregar === "function"
+      ) {
+        const r = await window.__DK_locacaoPgRecarregar();
+        const n = Array.isArray(window.__DK_locacoesPgCache)
+          ? window.__DK_locacoesPgCache.length
+          : 0;
+        if (n > 0) return { ok: true, source: "postgres", locacoes: n, raw: r };
+        /* Cache vazio/erro PG: hidrata pelo snapshot oficial para o relatório não ficar zerado. */
+        try {
+          const row =
+            typeof window.__DK_fetchCloudSnapshotPayload === "function"
+              ? await window.__DK_fetchCloudSnapshotPayload({ fresh: true })
+              : null;
+          const locs = row?.payload?.dk_locacoes_cadastro;
+          if (Array.isArray(locs) && locs.length) {
+            if (typeof window.__DK_locacaoPgAplicarCache === "function") {
+              window.__DK_locacaoPgAplicarCache(locs);
+            } else {
+              window.__DK_locacoesPgCache = locs.slice();
+            }
+            window.__DK_LOCACAO_PG_ERRO = "";
+            return { ok: true, source: "cloud-fallback", locacoes: locs.length };
+          }
+        } catch (eFb) {
+          console.warn("[DK portal] fallback nuvem relatório", eFb);
+        }
+        return { ok: false, reason: "pg_empty", raw: r };
+      }
+      const cloud = await portalEnsureLocacoesFromCloud({ force: true });
+      return cloud && typeof cloud === "object"
+        ? { ...cloud, source: cloud.source || "cloud" }
+        : { ok: false, reason: "sync_failed" };
+    } catch (e) {
+      console.warn("[DK portal] sync locações relatório", e);
+      return { ok: false, error: e };
+    } finally {
+      if (hint && hint.textContent === "A carregar locações do servidor…") {
+        hint.textContent = prevHint || "—";
+      }
+    }
+  }
+
   function openOperacaoRelatorioRotatividade() {
     portalAbrirTelaOperacao("operacao-relatorio-rotatividade", () => {
     portalOperacaoOnScreenChange();
@@ -33023,7 +33173,7 @@
     if (typeof window.bindDateMasksInContainer === "function") {
       window.bindDateMasksInContainer(pane);
     }
-    void portalEnsureLocacoesFromCloud({ force: false }).finally(() => {
+    void portalEnsureLocacoesParaRelatoriosOperacao({ force: true }).finally(() => {
       renderOperacaoRelatorioRotatividade();
     });
     renderOperacaoRelatorioRotatividade();
@@ -33034,7 +33184,9 @@
     openOperacaoRelatorioRotatividade();
   });
   document.getElementById("operacaoRotatividadeAtualizarBtn")?.addEventListener("click", () => {
-    renderOperacaoRelatorioRotatividade();
+    void portalEnsureLocacoesParaRelatoriosOperacao({ force: true }).finally(() => {
+      renderOperacaoRelatorioRotatividade();
+    });
   });
   ["operacaoRotatividadeInicio", "operacaoRotatividadeFim"].forEach((id) => {
     const inp = document.getElementById(id);
@@ -33305,7 +33457,7 @@
     if (typeof window.bindDateMasksInContainer === "function") {
       window.bindDateMasksInContainer(pane);
     }
-    void portalEnsureLocacoesFromCloud({ force: false }).finally(() => {
+    void portalEnsureLocacoesParaRelatoriosOperacao({ force: true }).finally(() => {
       renderOperacaoRelatorioInatividade();
     });
     renderOperacaoRelatorioInatividade();
@@ -33316,7 +33468,9 @@
     openOperacaoRelatorioInatividade();
   });
   document.getElementById("operacaoInatividadeAtualizarBtn")?.addEventListener("click", () => {
-    renderOperacaoRelatorioInatividade();
+    void portalEnsureLocacoesParaRelatoriosOperacao({ force: true }).finally(() => {
+      renderOperacaoRelatorioInatividade();
+    });
   });
   ["operacaoInatividadeInicio", "operacaoInatividadeFim"].forEach((id) => {
     const inp = document.getElementById(id);
@@ -33926,13 +34080,23 @@
     ) {
       return;
     }
-    if (apagarPortalLancamentoAluguelPorIndice(digits, proto, indice)) {
-      const loc2 = collectPortalLocacoesComProtocoloByCpf(digits).find(
-        (l) => normPortalNumeroContrato(l.numeroContrato) === proto
-      );
-      if (loc2) applyOperacaoLancamentoAluguelFromLoc(loc2);
-      if (msg) msg.textContent = "Pagamento removido. Totais atualizados.";
-    } else if (msg) msg.textContent = "Não foi possível apagar o pagamento.";
+    void (async () => {
+      if (msg) msg.textContent = "A apagar na nuvem…";
+      const nuvem = await portalConfirmarApagarPagamentoNoServidor(proto, row);
+      if (!nuvem.ok) {
+        if (msg) msg.textContent = nuvem.msg || "A nuvem não confirmou o apagar. Nada foi removido.";
+        return;
+      }
+      if (apagarPortalLancamentoAluguelPorIndice(digits, proto, indice)) {
+        const loc2 = collectPortalLocacoesComProtocoloByCpf(digits).find(
+          (l) => normPortalNumeroContrato(l.numeroContrato) === proto
+        );
+        if (loc2) applyOperacaoLancamentoAluguelFromLoc(loc2);
+        if (msg) msg.textContent = "Pagamento removido. Totais atualizados.";
+      } else if (msg) {
+        msg.textContent = "Removido na nuvem, mas a lista local não atualizou — recarregue o contrato.";
+      }
+    })();
   });
 
   document.getElementById("operacaoLancAluguelDataPagamento")?.addEventListener("input", () => {

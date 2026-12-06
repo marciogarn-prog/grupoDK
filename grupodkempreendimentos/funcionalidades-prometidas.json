@@ -4319,6 +4319,26 @@
       }
     },
     {
+      "id": "apagado-nao-volta-hidratacao-pg",
+      "descricao": "No Lançamento de aluguel, Apagar remove também em dk_pagamento_locacao; a hidratação do detalhe PG respeita portalLancamentosAluguelRemovidos e não ressuscita o lançamento apagado (ex.: 20260907121104-030 / R$ 14.350).",
+      "ficheiros": {
+        "lib/dk-lancamento-reconcile-pg.cjs": [
+          "hidratarPagamentosNoLoc",
+          "remSet.has(id)",
+          "filtrarPortalLancamentosPorRemovidos",
+          "Tombstone na locação manda"
+        ],
+        "portal-locadora-ui.js": [
+          "portalConfirmarApagarPagamentoNoServidor",
+          "operacao: \"remove\"",
+          "A apagar na nuvem"
+        ],
+        "scripts/test-apagado-nao-volta-hidratacao.mjs": [
+          "tombstone impede ressuscitar 14350 na hidratação"
+        ]
+      }
+    },
+    {
       "id": "localizacao-veiculos-ec33",
       "descricao": "Na área da equipa existe Localização veículos (mapa EC33): cadastrar rastreador IMEI↔placa, selecionar placa e enviar STATUS/WHERE/PARAM, bloqueio RELAY, TIMER (periodicidade) e cerca de limite; comandos via bridge GT06 GPRS (pacote 0x80) e/ou agente USB local 8787.",
       "ficheiros": {

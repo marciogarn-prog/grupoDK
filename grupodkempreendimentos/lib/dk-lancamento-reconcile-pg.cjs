@@ -125,21 +125,32 @@ async function hidratarPagamentosNoLoc(loc) {
   const out = await store.listarPorContrato(nc);
   if (!out || !out.ok) return loc;
   const existentes = Array.isArray(loc.portalLancamentosAluguel) ? loc.portalLancamentosAluguel : [];
+  const rem = Array.isArray(loc.portalLancamentosAluguelRemovidos) ? loc.portalLancamentosAluguelRemovidos : [];
+  const remSet = new Set(rem.map((r) => protoDe(r)).filter(Boolean));
   const porProto = new Map();
   for (const p of existentes) {
     const id = protoDe(p);
-    if (id) porProto.set(id, p);
+    if (!id || remSet.has(id)) continue;
+    porProto.set(id, p);
   }
   for (const p of out.pagamentos || []) {
     const id = protoDe(p);
-    if (id) porProto.set(id, { ...p });
+    /* Tombstone na locação manda: pagamento oficial apagado não pode voltar na hidratação. */
+    if (!id || remSet.has(id)) continue;
+    porProto.set(id, { ...p });
   }
-  const merged = Array.from(porProto.values()).sort((a, b) => {
+  let merged = Array.from(porProto.values()).sort((a, b) => {
     const ta = Number(a.createdAt || 0);
     const tb = Number(b.createdAt || 0);
     if (ta !== tb) return ta - tb;
     return String(a.data || "").localeCompare(String(b.data || ""), "pt-BR");
   });
+  try {
+    const { filtrarPortalLancamentosPorRemovidos } = require("./dk-append-only-merge.cjs");
+    merged = filtrarPortalLancamentosPorRemovidos(merged, rem);
+  } catch {
+    /* filtro já aplicado por remSet */
+  }
   return { ...loc, portalLancamentosAluguel: merged };
 }
 
