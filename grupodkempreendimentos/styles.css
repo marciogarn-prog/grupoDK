@@ -4867,6 +4867,10 @@ body.portal-body--admin-ceo {
   color: var(--muted);
 }
 
+.dk-backup-last-info__title--sub {
+  margin-top: 0.75rem;
+}
+
 .dk-backup-last-info__text {
   margin: 0;
   font-size: 0.88rem;
@@ -13814,6 +13818,24 @@ body.portal-body--equipa-sessao:not(.portal-body--admin-logado) #view-unit .port
 #view-financeiro-ceo .fin-ceo-desp-form .operacao-inline-form__actions .btn-primary {
   min-height: 2.75rem;
   padding: 0.7rem 1.35rem;
+}
+
+#view-financeiro-ceo .fin-ceo-desp-form .operacao-inline-form__actions .fin-ceo-desp-pagar-atraso {
+  background: #7f1d1d;
+  border-color: #991b1b;
+  color: #fff;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+#view-financeiro-ceo .fin-ceo-desp-form .operacao-inline-form__actions .fin-ceo-desp-pagar-atraso:hover:not(:disabled) {
+  background: #991b1b;
+  border-color: #b91c1c;
+}
+
+#view-financeiro-ceo .fin-ceo-desp-form .operacao-inline-form__actions .fin-ceo-desp-pagar-atraso:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
 }
 
 .fin-ceo-rel-cabeca {

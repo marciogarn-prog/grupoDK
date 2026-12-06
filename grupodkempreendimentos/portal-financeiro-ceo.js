@@ -167,11 +167,15 @@
     const excluirEste = document.getElementById("finCeoDespExcluirSoEsteBtn");
     const excluirSerie = document.getElementById("finCeoDespExcluirSerieBtn");
     const dupSim = document.getElementById("finCeoDespDupSimBtn");
+    const pagarAtraso = document.getElementById("finCeoDespPagarAtrasoSimBtn");
+    const pagarAtrasoBtn = document.getElementById("finCeoDespPagarTudoAtraso");
     if (pago) pago.disabled = Boolean(disabled);
     if (cad) cad.disabled = Boolean(disabled);
     if (excluirEste) excluirEste.disabled = Boolean(disabled);
     if (excluirSerie) excluirSerie.disabled = Boolean(disabled);
     if (dupSim) dupSim.disabled = Boolean(disabled);
+    if (pagarAtraso) pagarAtraso.disabled = Boolean(disabled);
+    if (pagarAtrasoBtn) pagarAtrasoBtn.disabled = Boolean(disabled);
   }
 
   function concluirResultadoCeo(opId, kind, texto) {
@@ -805,6 +809,8 @@
   let finCeoDespDupPending = null;
   /** @type {{ despesaId: string, pagNum: number, data: Date, row: object } | null} */
   let finCeoDespPagoPending = null;
+  /** @type {object[] | null} */
+  let finCeoDespPagarAtrasoPending = null;
   /** @type {{ mode: 'single'|'future', despesaId: string, pagamentoNumero: number } | null} */
   let finCeoDespEditState = null;
   let ceoDashProjCache = null;
@@ -1804,6 +1810,101 @@
           pagoEm,
         }),
       { situacao: [sit] },
+      operationId
+    );
+  }
+
+  function coletarLinhasVencidasAPagar() {
+    return coletarLinhasExcelListaDespesas().filter((row) => linhaDespesaVencidaNaoPaga(row));
+  }
+
+  function marcarPagamentosLoteComoPago(rows, pagoEmRaw) {
+    if (typeof window.__DK_portalAndroidSomenteLeitura === "function" && window.__DK_portalAndroidSomenteLeitura()) {
+      return;
+    }
+    if (bloquearEscritaFinanceiroCeo()) return;
+    const map = loadSituacaoPagamentosMap();
+    const pagoEm = String(pagoEmRaw || "").trim() || new Date().toISOString();
+    (rows || []).forEach((row) => {
+      if (!row?._d || !row?._p) return;
+      const chave = chaveSituacaoPagamento(row._d.id, row._p.numero, row._p.data);
+      map.set(
+        chave,
+        carimboCeoEscrita({
+          chave,
+          situacao: "PAGO",
+          pagoEm,
+        })
+      );
+    });
+    saveSituacaoPagamentosMap(map);
+  }
+
+  function abrirModalPagarTudoEmAtraso() {
+    if (finCeoGravacaoEmCurso) return;
+    if (bloquearEscritaFinanceiroCeo()) return;
+    if (typeof window.__DK_portalAndroidSomenteLeitura === "function" && window.__DK_portalAndroidSomenteLeitura()) {
+      return;
+    }
+    setBotoesGravacaoCeoDisabled(false);
+    const rows = coletarLinhasVencidasAPagar();
+    const fb = document.getElementById("finCeoDespFeedback");
+    if (!rows.length) {
+      if (fb) fb.textContent = "PAGAR TUDO EM ATRAZO: não há contas vencidas com status A PAGAR.";
+      return;
+    }
+    finCeoDespPagarAtrasoPending = rows;
+    const modal = document.getElementById("finCeoDespPagarAtrasoModal");
+    const resumo = document.getElementById("finCeoDespPagarAtrasoResumo");
+    const total = rows.reduce((s, r) => s + (Number(r.valor) || 0), 0);
+    if (resumo) {
+      resumo.innerHTML = `<dl class="fin-ceo-desp-confirm-dl">
+        <div><dt>Contas vencidas</dt><dd>${esc(String(rows.length))}</dd></div>
+        <div><dt>Valor total</dt><dd>${esc(brl(total))}</dd></div>
+        <div><dt>Nova situação</dt><dd>PAGO</dd></div>
+      </dl>`;
+    }
+    modal?.classList.remove("hidden");
+    modal?.setAttribute("aria-hidden", "false");
+    document.getElementById("finCeoDespPagarAtrasoSimBtn")?.focus();
+  }
+
+  function fecharModalPagarTudoEmAtraso() {
+    finCeoDespPagarAtrasoPending = null;
+    const modal = document.getElementById("finCeoDespPagarAtrasoModal");
+    modal?.classList.add("hidden");
+    modal?.setAttribute("aria-hidden", "true");
+  }
+
+  async function confirmarPagarTudoEmAtrasoModal() {
+    if (bloquearEscritaFinanceiroCeo()) return;
+    if (typeof window.__DK_portalAndroidSomenteLeitura === "function" && window.__DK_portalAndroidSomenteLeitura()) {
+      return;
+    }
+    if (finCeoGravacaoEmCurso) return;
+    const rows = Array.isArray(finCeoDespPagarAtrasoPending) ? finCeoDespPagarAtrasoPending.slice() : [];
+    if (!rows.length) {
+      fecharModalPagarTudoEmAtraso();
+      return;
+    }
+    setBotoesGravacaoCeoDisabled(true);
+    fecharModalPagarTudoEmAtraso();
+    const pagoEm = new Date().toISOString();
+    const sits = rows
+      .filter((row) => row?._d && row?._p)
+      .map((row) =>
+        carimboCeoEscrita({
+          chave: chaveSituacaoPagamento(row._d.id, row._p.numero, row._p.data),
+          situacao: "PAGO",
+          pagoEm,
+        })
+      );
+    if (!sits.length) return;
+    const operationId = novoOperationIdCeo("pagar-atraso", `${sits.length}:${Date.now()}`);
+    await gravarFinanceiroCeoComSeguranca(
+      () => marcarPagamentosLoteComoPago(rows, pagoEm),
+      () => atualizarTelasAposDespesaGravada(),
+      { situacao: sits },
       operationId
     );
   }
@@ -7234,6 +7335,15 @@
     });
     document.getElementById("finCeoDespPagoSimBtn")?.addEventListener("click", confirmarPagoDespesaModal);
     document.getElementById("finCeoDespPagoNaoBtn")?.addEventListener("click", fecharModalConfirmPagoDespesa);
+    document.getElementById("finCeoDespPagarTudoAtraso")?.addEventListener("click", abrirModalPagarTudoEmAtraso);
+    document.getElementById("finCeoDespPagarAtrasoSimBtn")?.addEventListener("click", confirmarPagarTudoEmAtrasoModal);
+    document.getElementById("finCeoDespPagarAtrasoNaoBtn")?.addEventListener("click", fecharModalPagarTudoEmAtraso);
+    document
+      .querySelectorAll("[data-fin-ceo-desp-pagar-atraso-cancel]")
+      .forEach((el) => el.addEventListener("click", fecharModalPagarTudoEmAtraso));
+    document.getElementById("finCeoDespPagarAtrasoModal")?.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape") fecharModalPagarTudoEmAtraso();
+    });
     document.getElementById("finCeoDespNuvemResultOkBtn")?.addEventListener("click", fecharModalResultadoNuvem);
     document
       .querySelectorAll("[data-fin-ceo-desp-nuvem-result-ok]")

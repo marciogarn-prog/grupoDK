@@ -1316,6 +1316,28 @@
       }
     },
     {
+      "id": "fin-ceo-pagar-tudo-em-atrazo",
+      "descricao": "No FINANCEIRO CEO → Cadastro de despesas: botão PAGAR TUDO EM ATRAZO ao lado de Ver relatório; ao confirmar, todas as contas vencidas com status A PAGAR passam para PAGO e gravam na nuvem.",
+      "ficheiros": {
+        "index.html": [
+          "finCeoDespPagarTudoAtraso",
+          "PAGAR TUDO EM ATRAZO",
+          "finCeoDespPagarAtrasoModal",
+          "finCeoDespPagarAtrasoSimBtn"
+        ],
+        "portal-financeiro-ceo.js": [
+          "coletarLinhasVencidasAPagar",
+          "abrirModalPagarTudoEmAtraso",
+          "confirmarPagarTudoEmAtrasoModal",
+          "marcarPagamentosLoteComoPago",
+          "PAGAR TUDO EM ATRAZO"
+        ],
+        "styles.css": [
+          "fin-ceo-desp-pagar-atraso"
+        ]
+      }
+    },
+    {
       "id": "fin-ceo-despesa-vencimento-fim-mes",
       "descricao": "No financeiro de despesas do FINANCEIRO CEO: se o dia de vencimento não existe no mês, a conta acumula no último dia (meses de 30: dia 31 no dia 30; fevereiro: 29/30/31 no dia 28 ou 29 bissexto). Painel, gráfico, lista e relatório usam a mesma regra.",
       "ficheiros": {
