@@ -153,18 +153,21 @@
           reason,
         };
       }
-      const allowLocalFallback =
-        reason !== "invalid_credentials" &&
-        reason !== "password_locked" &&
-        reason !== "blocked" &&
-        reason !== "not_admin" &&
-        reason !== "use_admin" &&
-        (reason === "snapshot_unavailable" ||
-          reason === "cloud_budget" ||
-          reason === "rate_limited" ||
-          reason === "auth_not_configured" ||
-          (res.status === 429 && reason === "rate_limited") ||
-          res.status >= 500);
+      const modoLocal = window.DK_MODO_LOCAL === true;
+      /* Rede interna: quem valida é sempre o servidor — sem fallback na máquina. */
+      const allowLocalFallback = modoLocal
+        ? false
+        : reason !== "invalid_credentials" &&
+          reason !== "password_locked" &&
+          reason !== "blocked" &&
+          reason !== "not_admin" &&
+          reason !== "use_admin" &&
+          (reason === "snapshot_unavailable" ||
+            reason === "cloud_budget" ||
+            reason === "rate_limited" ||
+            reason === "auth_not_configured" ||
+            (res.status === 429 && reason === "rate_limited") ||
+            res.status >= 500);
       let msg = String(data.message || "").trim() || "Não foi possível autenticar no servidor.";
       if (reason === "cpf_senha") {
         msg = "Informe CPF e senha.";
@@ -181,9 +184,13 @@
             ? "Acesso bloqueado por excesso de tentativas com senha. Tente novamente após 1 hora."
             : "Senha não confere. Você tem mais tentativas.");
       } else if (reason === "rate_limited" || (res.status === 429 && reason !== "password_locked")) {
-        msg = "Muitas tentativas no servidor. Entrando com a cópia deste PC, se a senha estiver certa.";
+        msg = modoLocal
+          ? "Muitas tentativas no servidor local. Aguarde e tente de novo."
+          : "Muitas tentativas no servidor. Entrando com a cópia deste PC, se a senha estiver certa.";
       } else if (reason === "snapshot_unavailable" || reason === "cloud_budget" || res.status >= 500) {
-        msg = "Cadastro na nuvem indisponível. Entrando com a cópia deste PC, se a senha estiver certa.";
+        msg = modoLocal
+          ? "Servidor local sem cadastro de acesso. Aguarde a sincronização do almoxarifado ou contacte o administrador."
+          : "Cadastro na nuvem indisponível. Entrando com a cópia deste PC, se a senha estiver certa.";
       }
       return {
         ok: false,
@@ -196,7 +203,15 @@
         lockedUntil: data.lockedUntil,
       };
     } catch {
-      return { ok: false, networkError: true, msg: "Servidor de autenticação indisponível." };
+      return {
+        ok: false,
+        networkError: true,
+        allowLocalFallback: window.DK_MODO_LOCAL === true ? false : true,
+        msg:
+          window.DK_MODO_LOCAL === true
+            ? "Servidor local inacessível. Confirme a rede interna (192.168.1.107) e tente de novo."
+            : "Servidor de autenticação indisponível.",
+      };
     }
   }
 

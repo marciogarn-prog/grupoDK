@@ -4874,6 +4874,83 @@
           }
           remote = await window.__DK_portalApiLoginEquipa(cpf, senha, role, { confirmarUnico: true });
         }
+        /* Rede interna: só o servidor valida — nunca usa senha guardada neste PC. */
+        if (window.DK_MODO_LOCAL === true) {
+          if (!remote.ok) {
+            if (
+              !portalLoginPasswordLockSuspenso() &&
+              (remote.reason === "invalid_credentials" || remote.reason === "password_locked")
+            ) {
+              const dig = onlyDigits(cpf).slice(0, 11);
+              if (dig.length === 11) {
+                const left = Math.max(0, Number(remote.attemptsLeft));
+                const fails = Math.min(
+                  PORTAL_LOGIN_FAIL_MAX,
+                  remote.reason === "password_locked" || left === 0
+                    ? PORTAL_LOGIN_FAIL_MAX
+                    : PORTAL_LOGIN_FAIL_MAX - left
+                );
+                const map = portalLoginFailMapLoad();
+                map[dig] = {
+                  fails,
+                  lockedUntil:
+                    Number(remote.lockedUntil) ||
+                    (fails >= PORTAL_LOGIN_FAIL_MAX ? Date.now() + PORTAL_LOGIN_LOCK_MS : 0),
+                  at: Date.now(),
+                };
+                portalLoginFailMapSave(map);
+              }
+            }
+            if (loginFeedback) {
+              loginFeedback.textContent =
+                remote.msg || "Servidor local recusou o login. Confirme CPF/senha ou a rede interna.";
+              loginFeedback.classList.add("portal-feedback--error");
+            }
+            return;
+          }
+          portalLimparFalhaLoginLocal(cpf);
+          const hint =
+            funcionariosAccess.find((f) => onlyDigits(String(f.cpf || "")) === cpf) ||
+            remote.funcionario;
+          const authRemote = portalAutenticarEquipaPorCpfValidado(role, cpf, hint);
+          if (!authRemote.ok) {
+            if (loginFeedback) loginFeedback.textContent = authRemote.msg;
+            return;
+          }
+          const funcionario = authRemote.funcionario;
+          if (typeof window.__DK_markCloudLocalOnly === "function") {
+            window.__DK_markCloudLocalOnly();
+          }
+          if (typeof window.__DK_resumeCloudSyncAfterRemoteLogin === "function") {
+            try {
+              window.__DK_resumeCloudSyncAfterRemoteLogin();
+            } catch {
+              /* ignore */
+            }
+          }
+          if (funcionario.role === "operacao" && funcionario.mustChangePassword) {
+            portalColaboradorSenhaPendente = funcionario;
+            portalFecharLoginNoSite();
+            showView("unit");
+            hideAllPanels();
+            panelSenha?.classList.remove("hidden");
+            portalSyncAuthAutofillState();
+            const n1 = document.getElementById("nova-senha");
+            const n2 = document.getElementById("nova-senha-2");
+            const sf = document.getElementById("senha-feedback");
+            if (n1) n1.value = "";
+            if (n2) n2.value = "";
+            if (sf) sf.textContent = "";
+            return;
+          }
+          portalFecharLoginNoSite();
+          currentUnit = "locadora";
+          if (loginUnit) loginUnit.value = "locadora";
+          showView("unit");
+          setPortalHash("locadora/empresa");
+          finalizarLoginEquipaPortal(funcionario);
+          return;
+        }
         if (!remote.ok && !remote.networkError && !remote.allowLocalFallback) {
           if (
             !portalLoginPasswordLockSuspenso() &&
@@ -4942,6 +5019,14 @@
           portalEntrarDiretoNaArea(funcionario);
           return;
         }
+      }
+      if (window.DK_MODO_LOCAL === true) {
+        if (loginFeedback) {
+          loginFeedback.textContent =
+            "Sem resposta do servidor local. Confirme a rede e o almoxarifado (192.168.1.107).";
+          loginFeedback.classList.add("portal-feedback--error");
+        }
+        return;
       }
       let auth = portalAutenticarEquipaPorCpfSenha(role, cpf, senha);
       if (!auth.ok) {
