@@ -1199,6 +1199,49 @@
     return funcionariosAccess.find((f) => onlyDigits(String(f.cpf || "")) === dig) || null;
   }
 
+  /** Garante que o colaborador autenticado existe em memória (senão a Operação fica sem botões). */
+  function portalUpsertFuncionarioNaEquipaLocal(funcionario) {
+    if (!funcionario || typeof funcionariosAccess === "undefined" || !Array.isArray(funcionariosAccess)) {
+      return null;
+    }
+    const dig = onlyDigits(String(funcionario.cpf || "")).slice(0, 11);
+    if (dig.length !== 11) return null;
+    const role = String(funcionario.role || "").trim() === "owner" ? "owner" : "operacao";
+    const acessos =
+      typeof normalizeOperacaoAccess === "function"
+        ? normalizeOperacaoAccess(funcionario.acessos || null, role)
+        : funcionario.acessos && typeof funcionario.acessos === "object"
+          ? funcionario.acessos
+          : null;
+    const row = {
+      cpf: dig,
+      senha: "",
+      nome: String(funcionario.nome || "").trim() || dig,
+      role,
+      blocked: Boolean(funcionario.blocked),
+      mustChangePassword: Boolean(funcionario.mustChangePassword),
+      empresa: portalEmpresaDoFuncionario(funcionario),
+      acessos,
+      horarioAcesso: funcionario.horarioAcesso,
+      adminNivel: funcionario.adminNivel,
+      funcao: String(funcionario.funcao || "").trim(),
+      dataIngresso: String(funcionario.dataIngresso || "").trim(),
+    };
+    const idx = funcionariosAccess.findIndex((f) => onlyDigits(String(f.cpf || "")) === dig);
+    if (idx >= 0) {
+      funcionariosAccess[idx] = { ...funcionariosAccess[idx], ...row };
+    } else {
+      funcionariosAccess.push(row);
+    }
+    try {
+      if (typeof persistFuncionariosAccessLocalOnly === "function") persistFuncionariosAccessLocalOnly();
+      else if (typeof saveFuncionariosAccess === "function") saveFuncionariosAccess();
+    } catch {
+      /* ignore */
+    }
+    return funcionariosAccess[idx >= 0 ? idx : funcionariosAccess.length - 1];
+  }
+
   /** Role do funcionário em sessão portal (`operacao` | `owner`) ou "" se não for admin. */
   function getPortalSessaoAdminRole() {
     const fiscal = portalFiscalVmAtivo();
@@ -2127,7 +2170,19 @@
       if (s?.tipo !== "admin") return null;
       const dig = onlyDigits(String(s.cpf || "")).slice(0, 11);
       if (dig.length !== 11) return null;
-      return findFuncionarioPortalPorCpf(dig);
+      const found = findFuncionarioPortalPorCpf(dig);
+      if (found) return found;
+      /* Sessão válida mas lista local ainda sem o colaborador (modo rede / 1.º login). */
+      if (s.acessos && typeof s.acessos === "object") {
+        return {
+          cpf: dig,
+          nome: String(s.nome || "").trim(),
+          role: String(s.role || "operacao").trim() === "owner" ? "owner" : "operacao",
+          acessos: s.acessos,
+          blocked: false,
+        };
+      }
+      return null;
     } catch {
       return null;
     }
@@ -2715,18 +2770,28 @@
       portalSyncAuthAutofillState();
       return;
     }
+    const funcionarioLocal = portalUpsertFuncionarioNaEquipaLocal(funcionario) || funcionario;
+    const roleSessao = String(funcionarioLocal.role || "").trim() === "owner" ? "owner" : "operacao";
+    const acessosSessao =
+      typeof normalizeOperacaoAccess === "function"
+        ? normalizeOperacaoAccess(funcionarioLocal.acessos || null, roleSessao)
+        : funcionarioLocal.acessos && typeof funcionarioLocal.acessos === "object"
+          ? funcionarioLocal.acessos
+          : undefined;
     localStorage.setItem(
       "dk_sessao_cliente",
       JSON.stringify({
         tipo: "admin",
-        cpf: funcionario.cpf,
-        nome: funcionario.nome,
-        role: funcionario.role,
-        empresa: portalEmpresaDoFuncionario(funcionario),
+        cpf: funcionarioLocal.cpf,
+        nome: funcionarioLocal.nome,
+        role: roleSessao,
+        empresa: portalEmpresaDoFuncionario(funcionarioLocal),
         plataforma: plat,
         loginAt: Date.now(),
+        acessos: acessosSessao,
       })
     );
+    funcionario = funcionarioLocal;
     try {
       sessionStorage.setItem("dk_portal_sessao_viva_v1", "1");
     } catch {
@@ -22318,6 +22383,17 @@
   /** Marca hora de uso — não reconstrói listas (evita travar ao mudar de menu). */
   function portalRefreshOperacaoLocal() {
     setPortalUnitDadosAtualizadosAgora();
+    try {
+      portalHydrateFuncionariosForLogin();
+    } catch {
+      /* ignore */
+    }
+    try {
+      refreshPortalOperacaoNavPorAcessos();
+      portalAplicarVisibilidadeEquipaPorPerfil();
+    } catch {
+      /* ignore */
+    }
   }
 
   function portalRefreshOperacaoDeferred(keys) {

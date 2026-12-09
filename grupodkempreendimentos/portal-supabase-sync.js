@@ -239,9 +239,26 @@
     }
     hideSessionRevokedBanner();
     dkLoopTrace("cloud resume after remote login", { cloudSyncHalted, cloudHaltKind });
-    pullCloudSnapshotSilentMerge({ force: true, automatico: true }).catch((e) => {
-      console.warn("[DK cloud] pull no login", e);
-    });
+    const pullOpts =
+      DK_SYNC_LOCAL_SERVER || window.DK_MODO_LOCAL === true
+        ? { force: true, automatico: false, bypassLocalAuthority: true, completo: true, replaceLocal: true }
+        : { force: true, automatico: true };
+    pullCloudSnapshotSilentMerge(pullOpts)
+      .then(() => {
+        try {
+          window.__DK_hydrateFuncionariosAccess?.();
+        } catch {
+          /* ignore */
+        }
+        try {
+          window.__DK_portalRefreshOperacaoLocal?.();
+        } catch {
+          /* ignore */
+        }
+      })
+      .catch((e) => {
+        console.warn("[DK cloud] pull no login", e);
+      });
   }
 
   function haltCloudSyncUnauthorized() {
@@ -5992,7 +6009,8 @@
       return { ok: true, skipped: true, reason: "leitura_interativa" };
     }
     if (!isClienteAppPage()) presencaAoSincronizarNuvem();
-    if (basePacotesPronta() && !(opts && opts.completo)) {
+    const modoRedeInterna = DK_SYNC_LOCAL_SERVER || window.DK_MODO_LOCAL === true;
+    if (basePacotesPronta() && !(opts && opts.completo) && !modoRedeInterna) {
       try {
         return await puxarPacoteDoDia(window.__DK_pacotes.hojeYmd());
       } catch (e) {
@@ -6000,8 +6018,9 @@
         return { ok: false, error: e, pacote: "dia" };
       }
     }
-    const force = Boolean(opts && opts.force);
-    const bypassLocalAuthority = Boolean(opts && opts.bypassLocalAuthority);
+    const force = Boolean(opts && opts.force) || modoRedeInterna;
+    const bypassLocalAuthority = Boolean(opts && opts.bypassLocalAuthority) || modoRedeInterna;
+    const replaceLocal = Boolean(opts && opts.replaceLocal) || modoRedeInterna;
     const clientePage = isClienteAppPage();
     if (clientePage) {
       return pullClienteCloudSnapshotLight(opts);
@@ -6021,13 +6040,16 @@
     if (!force && !isCloudSnapshotNewerThanLocal(data.updated_at) && !mergeNeeded) {
       return { ok: true, skipped: true, reason: "cloud_not_newer" };
     }
-    if (!mergeNeeded) {
+    if (!mergeNeeded && !replaceLocal) {
       noteCloudPullAppliedTimestamp(data.updated_at);
       return { ok: true, unchanged: true, revision: String(data.updated_at || data.revision || "") };
     }
     suppressCloudHook = true;
     try {
-      applyPayloadToLocalStorage(data.payload, { replace: false, lightSanitize: true });
+      applyPayloadToLocalStorage(data.payload, {
+        replace: replaceLocal,
+        lightSanitize: !modoRedeInterna,
+      });
     } finally {
       suppressCloudHook = false;
     }

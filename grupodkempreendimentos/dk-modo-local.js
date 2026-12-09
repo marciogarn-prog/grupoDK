@@ -33,6 +33,65 @@
     } catch (eBody) {
       /* ignore */
     }
+    /* Não descarregar fotos do site público (hero ~MB): o app de rede só usa a área da equipa. */
+    try {
+      function dkStripMarketingMedia(root) {
+        var scope = root && root.querySelectorAll ? root : w.document;
+        if (!scope || !scope.querySelectorAll) return;
+        var nodes = [];
+        if (root && root.nodeType === 1) {
+          if (root.tagName === "IMG" || root.tagName === "SOURCE") nodes.push(root);
+          if (root.querySelectorAll) {
+            root.querySelectorAll("#view-home img, #view-home source, .site-publico__hero img, .site-publico__hero source, .site-hero-lado img, .site-publico img").forEach(function (el) {
+              nodes.push(el);
+            });
+          }
+        } else {
+          scope.querySelectorAll("#view-home img, #view-home source, .site-publico__hero img, .site-publico__hero source, .site-hero-lado img").forEach(function (el) {
+            nodes.push(el);
+          });
+        }
+        nodes.forEach(function (el) {
+          try {
+            el.removeAttribute("srcset");
+            el.removeAttribute("sizes");
+            if (el.tagName === "IMG") {
+              el.setAttribute("loading", "lazy");
+              el.setAttribute("decoding", "async");
+              el.setAttribute("fetchpriority", "low");
+              if (el.getAttribute("src") && !/^data:/i.test(el.getAttribute("src"))) {
+                el.setAttribute("data-dk-skipped-src", el.getAttribute("src"));
+                el.removeAttribute("src");
+              }
+            } else if (el.tagName === "SOURCE") {
+              if (el.getAttribute("srcset")) el.setAttribute("data-dk-skipped-srcset", el.getAttribute("srcset"));
+              el.removeAttribute("srcset");
+            }
+          } catch (eStrip) {
+            /* ignore */
+          }
+        });
+      }
+      var mo = new MutationObserver(function (muts) {
+        for (var i = 0; i < muts.length; i++) {
+          var m = muts[i];
+          for (var j = 0; j < m.addedNodes.length; j++) {
+            dkStripMarketingMedia(m.addedNodes[j]);
+          }
+        }
+      });
+      mo.observe(w.document.documentElement, { childList: true, subtree: true });
+      w.document.addEventListener("DOMContentLoaded", function () {
+        dkStripMarketingMedia(w.document);
+        try {
+          mo.disconnect();
+        } catch (eMo) {
+          /* ignore */
+        }
+      });
+    } catch (eMedia) {
+      /* ignore */
+    }
     try {
       w.localStorage.setItem("dk_modo_local", "1");
     } catch (e2) {

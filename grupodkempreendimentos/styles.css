@@ -4787,6 +4787,16 @@ body.dk-modo-rede-interna #btn-dk-backup-email {
 html.dk-modo-rede-interna #view-home,
 body.dk-modo-rede-interna #view-home {
   display: none !important;
+  content-visibility: hidden;
+  contain: strict;
+}
+html.dk-modo-rede-interna .site-publico__hero,
+html.dk-modo-rede-interna .site-hero-lado,
+html.dk-modo-rede-interna .site-publico__fundo,
+body.dk-modo-rede-interna .site-publico__hero,
+body.dk-modo-rede-interna .site-hero-lado,
+body.dk-modo-rede-interna .site-publico__fundo {
+  display: none !important;
 }
 html.dk-modo-rede-interna .site-publico__header,
 body.dk-modo-rede-interna .site-publico__header {
