@@ -244,8 +244,9 @@
       DK_SYNC_LOCAL_SERVER || window.DK_MODO_LOCAL === true
         ? { force: true, automatico: false, bypassLocalAuthority: true, completo: true, replaceLocal: true }
         : { force: true, automatico: true };
-    pullCloudSnapshotSilentMerge(pullOpts)
-      .then(() => {
+    /* Devolve a Promise para o login da rede interna poder AGUARDAR o banco. */
+    return pullCloudSnapshotSilentMerge(pullOpts)
+      .then((r) => {
         try {
           window.__DK_hydrateFuncionariosAccess?.();
         } catch {
@@ -256,9 +257,11 @@
         } catch {
           /* ignore */
         }
+        return r;
       })
       .catch((e) => {
         console.warn("[DK cloud] pull no login", e);
+        return { ok: false, error: e };
       });
   }
 
@@ -3499,6 +3502,15 @@
   async function hydrateCadastrosRedeInterna(opts) {
     const headers = dkCloudGetHeaders();
     const timeoutMs = 90000;
+    const statusFn = opts && typeof opts.onStatus === "function" ? opts.onStatus : null;
+    const say = (t) => {
+      try {
+        if (statusFn) statusFn(t);
+        else setMsg(t, "muted");
+      } catch {
+        /* ignore */
+      }
+    };
     const saveList = (keys, list) => {
       if (!Array.isArray(list)) return;
       const prev = window.__DK_suppressPortalCadastroPush;
@@ -3519,7 +3531,8 @@
         window.__DK_suppressPortalCadastroPush = prev;
       }
     };
-    const pullLista = async (apiFile, keys) => {
+    const pullLista = async (apiFile, keys, rotulo) => {
+      if (rotulo) say(`A baixar ${rotulo} do servidor…`);
       const res = await fetchWithCloudTimeout(
         `/api/${apiFile}?nocache=${Date.now()}`,
         { method: "GET", headers, cache: "no-store" },
@@ -3531,18 +3544,25 @@
       return data.data.length;
     };
     try {
-      const clientes = await pullLista("cadastro-clientes", [
-        "dk_clientes_cadastro",
-        "dk_portal_clientes_cadastro",
-      ]);
-      const veiculos = await pullLista("cadastro-veiculos", [
-        "dk_veiculos_cadastro",
-        "dk_portal_veiculos_cadastro",
-      ]);
-      const locacoes = await pullLista("cadastro-locacoes", ["dk_locacoes_cadastro"]);
+      say("A sincronizar o banco com o servidor…");
+      const clientes = await pullLista(
+        "cadastro-clientes",
+        ["dk_clientes_cadastro", "dk_portal_clientes_cadastro"],
+        "clientes"
+      );
+      const veiculos = await pullLista(
+        "cadastro-veiculos",
+        ["dk_veiculos_cadastro", "dk_portal_veiculos_cadastro"],
+        "veículos"
+      );
+      const locacoes = await pullLista("cadastro-locacoes", ["dk_locacoes_cadastro"], "locações");
       let funcionarios = 0;
       try {
-        funcionarios = await pullLista("cadastro-funcionarios", ["dk_funcionarios_access"]);
+        funcionarios = await pullLista(
+          "cadastro-funcionarios",
+          ["dk_funcionarios_access"],
+          "funcionários"
+        );
       } catch (eFunc) {
         console.warn("[DK rede interna] funcionarios", eFunc);
       }

@@ -5051,11 +5051,61 @@
           if (typeof window.__DK_markCloudLocalOnly === "function") {
             window.__DK_markCloudLocalOnly();
           }
-          if (typeof window.__DK_resumeCloudSyncAfterRemoteLogin === "function") {
-            try {
-              window.__DK_resumeCloudSyncAfterRemoteLogin();
-            } catch {
-              /* ignore */
+          /* Sem banco local não abre o sistema — espera o download do servidor. */
+          const loginSubmitBtn =
+            formLogin?.querySelector('button[type="submit"]') ||
+            document.getElementById("btn-login-submit");
+          if (loginSubmitBtn) loginSubmitBtn.disabled = true;
+          if (cpfEl) cpfEl.disabled = true;
+          if (senhaEl) senhaEl.disabled = true;
+          if (loginFeedback) {
+            loginFeedback.classList.remove("portal-feedback--error");
+            loginFeedback.textContent = "CPF validado. A baixar o banco do servidor…";
+          }
+          let syncOk = false;
+          try {
+            const sync =
+              typeof window.__DK_hydrateCadastrosRedeInterna === "function"
+                ? await window.__DK_hydrateCadastrosRedeInterna({
+                    force: true,
+                    onStatus: (t) => {
+                      if (loginFeedback) loginFeedback.textContent = String(t || "");
+                    },
+                  })
+                : typeof window.__DK_resumeCloudSyncAfterRemoteLogin === "function"
+                  ? await window.__DK_resumeCloudSyncAfterRemoteLogin()
+                  : { ok: false, reason: "sem_sync" };
+            const vei = Number(sync && sync.veiculos != null ? sync.veiculos : 0);
+            const cli = Number(sync && sync.clientes != null ? sync.clientes : 0);
+            const loc = Number(sync && sync.locacoes != null ? sync.locacoes : 0);
+            const temDados = sync && sync.ok !== false && vei > 0 && cli > 0;
+            if (!temDados) {
+              if (loginFeedback) {
+                loginFeedback.classList.add("portal-feedback--error");
+                loginFeedback.textContent =
+                  sync && sync.ok === false
+                    ? "Não foi possível sincronizar com o servidor. Verifique a rede DK e tente de novo."
+                    : `Servidor sem cadastros úteis (clientes=${cli}, veículos=${vei}). Não é possível entrar.`;
+              }
+              return;
+            }
+            if (loginFeedback) {
+              loginFeedback.textContent = `Banco pronto · ${cli} clientes · ${vei} veículos · ${loc} locações. A abrir…`;
+            }
+            syncOk = true;
+          } catch (eSync) {
+            console.warn("[DK portal] sync login local", eSync);
+            if (loginFeedback) {
+              loginFeedback.classList.add("portal-feedback--error");
+              loginFeedback.textContent =
+                "Falha ao baixar o banco do servidor. Verifique a rede e tente de novo.";
+            }
+            return;
+          } finally {
+            if (!syncOk) {
+              if (loginSubmitBtn) loginSubmitBtn.disabled = false;
+              if (cpfEl) cpfEl.disabled = false;
+              if (senhaEl) senhaEl.disabled = false;
             }
           }
           if (funcionario.role === "operacao" && funcionario.mustChangePassword) {
