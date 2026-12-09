@@ -6,9 +6,12 @@
  * O browser não fala com o Supabase. Se o Redis falhar, o GET tenta o porteiro.
  */
 (function portalSupabaseSync() {
-  if (window.DK_MODO_LOCAL === true) {
-    console.info("[DK] Modo rede interna: sync com nuvem desligado neste PC (só o servidor sincroniza).");
-    return;
+  const DK_SYNC_LOCAL_SERVER = window.DK_MODO_LOCAL === true;
+  if (DK_SYNC_LOCAL_SERVER) {
+    console.info(
+      "[DK] Modo rede interna: este PC sincroniza só com o servidor local (nuvem fica a cargo do almoxarifado)."
+    );
+    window.__DK_SYNC_LOCAL_SERVER = true;
   }
   const REDUNDANT_SNAPSHOT_API = "dk-cloud-snapshot";
 
@@ -70,6 +73,14 @@
   }
 
   function hasUsableCloudToken() {
+    if (DK_SYNC_LOCAL_SERVER || window.__DK_SYNC_LOCAL_SERVER === true) {
+      try {
+        window.DK_CLOUD_AUTHENTICATED = true;
+      } catch {
+        /* ignore */
+      }
+      return true;
+    }
     let token = "";
     try {
       if (typeof window.__DK_portalApiTokenGet === "function") {
@@ -90,7 +101,113 @@
     return usable;
   }
 
+  function applyRedeInternaUi() {
+    try {
+      document.documentElement.classList.add("dk-modo-rede-interna");
+      if (document.body) document.body.classList.add("dk-modo-rede-interna");
+    } catch {
+      /* ignore */
+    }
+    const lead = document.getElementById("portal-cloud-sync-bar-lead");
+    if (lead) {
+      lead.innerHTML =
+        "Rede interna: este PC trabalha <strong>100% com o servidor local</strong> (<strong>192.168.1.107</strong>). " +
+        "Não precisa de internet. Use <strong>Guardar no servidor</strong> / <strong>Carregar do servidor</strong> para alinhar os postos. " +
+        "Só o almoxarifado espelha para a nuvem de hora em hora (quem está fora da rede).";
+    }
+    const push = document.getElementById("btn-dk-cloud-push");
+    const pull = document.getElementById("btn-dk-cloud-pull");
+    if (push) push.textContent = "Guardar no servidor";
+    if (pull) pull.textContent = "Carregar do servidor";
+    const emailBtn = document.getElementById("btn-dk-backup-email");
+    if (emailBtn) {
+      emailBtn.classList.add("hidden");
+      emailBtn.setAttribute("hidden", "");
+    }
+    const title = document.getElementById("dk-backup-last-info-title");
+    if (title) title.textContent = "STATUS DO SERVIDOR";
+    const killLead = document.getElementById("portal-session-kill-lead");
+    if (killLead) {
+      killLead.textContent =
+        "Bloqueia no servidor local a autorização das outras sessões. Não apaga cadastros. A sessão do Administrador CEO neste computador não é encerrada.";
+    }
+    document.querySelectorAll("button").forEach((btn) => {
+      const t = String(btn.textContent || "").trim();
+      if (t === "Enviar para nuvem") btn.textContent = "Enviar ao servidor";
+      if (t === "Atualizar da nuvem") btn.textContent = "Atualizar do servidor";
+    });
+  }
+
+  async function refreshRedeInternaStatus() {
+    const box = document.getElementById("portal-rede-interna-status");
+    const el = document.getElementById("dk-cloud-oficial-agora");
+    const textEl = document.getElementById("dk-backup-last-info-text");
+    const panel = document.getElementById("dk-backup-last-info");
+    const servidor = String(window.DK_SERVIDOR_LOCAL || "http://192.168.1.107:3000").replace(/\/$/, "");
+    if (box) {
+      box.classList.remove("hidden");
+      box.textContent = "A verificar ligação ao servidor…";
+    }
+    try {
+      const r = await fetch(servidor + "/api/dk-cloud-snapshot?meta=1&nocache=" + Date.now(), {
+        method: "GET",
+        headers: { Accept: "application/json" },
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error("http_" + r.status);
+      const rev = data && (data.updated_at || data.revision);
+      const okMsg = "REDE INTERNA OK · CONECTADO COM SUCESSO AO SERVIDOR (" + servidor.replace(/^https?:\/\//, "") + ")";
+      if (box) {
+        box.textContent = okMsg;
+        box.classList.add("portal-rede-interna-status--ok");
+      }
+      if (el) {
+        el.textContent = rev
+          ? "Servidor local actualizado em " + formatBackupBrDateTime(rev) + "."
+          : "Servidor local ligado. Ainda sem snapshot gravado.";
+      }
+      if (panel && textEl) {
+        panel.classList.remove("dk-backup-last-info--empty");
+        panel.classList.add("dk-backup-last-info--ok");
+        textEl.innerHTML =
+          "<strong>Servidor: 192.168.1.107:3000</strong><br>Modo: rede interna (sem internet)<br>" +
+          (data && data.has_payload ? "Dados no servidor: disponíveis" : "Dados no servidor: a aguardar primeiro sync");
+      }
+      setMsg(okMsg, "ok");
+      return { ok: true, rev };
+    } catch (e) {
+      const fail =
+        "SEM LIGAÇÃO AO SERVIDOR · confira se o PC está na rede DK e se o almoxarifado (192.168.1.107) está ligado.";
+      if (box) {
+        box.textContent = fail;
+        box.classList.remove("portal-rede-interna-status--ok");
+        box.classList.add("portal-rede-interna-status--fail");
+      }
+      if (el) el.textContent = "Servidor local inacessível neste momento.";
+      if (panel && textEl) {
+        panel.classList.remove("dk-backup-last-info--ok");
+        panel.classList.add("dk-backup-last-info--empty");
+        textEl.textContent = fail;
+      }
+      setMsg(fail, null);
+      return { ok: false, error: e };
+    }
+  }
+
   function markCloudLocalOnly() {
+    if (DK_SYNC_LOCAL_SERVER || window.DK_MODO_LOCAL === true) {
+      cloudHaltKind = "";
+      cloudSyncHalted = false;
+      try {
+        window.DK_CLOUD_AUTHENTICATED = true;
+      } catch {
+        /* ignore */
+      }
+      applyRedeInternaUi();
+      void refreshRedeInternaStatus();
+      dkLoopTrace("rede interna activa", { servidor: window.DK_SERVIDOR_LOCAL || "" });
+      return;
+    }
     cloudHaltKind = "local_only";
     cloudSyncHalted = true;
     stopCloudTimers();
@@ -122,9 +239,26 @@
     }
     hideSessionRevokedBanner();
     dkLoopTrace("cloud resume after remote login", { cloudSyncHalted, cloudHaltKind });
-    pullCloudSnapshotSilentMerge({ force: true, automatico: true }).catch((e) => {
-      console.warn("[DK cloud] pull no login", e);
-    });
+    const pullOpts =
+      DK_SYNC_LOCAL_SERVER || window.DK_MODO_LOCAL === true
+        ? { force: true, automatico: false, bypassLocalAuthority: true, completo: true, replaceLocal: true }
+        : { force: true, automatico: true };
+    pullCloudSnapshotSilentMerge(pullOpts)
+      .then(() => {
+        try {
+          window.__DK_hydrateFuncionariosAccess?.();
+        } catch {
+          /* ignore */
+        }
+        try {
+          window.__DK_portalRefreshOperacaoLocal?.();
+        } catch {
+          /* ignore */
+        }
+      })
+      .catch((e) => {
+        console.warn("[DK cloud] pull no login", e);
+      });
   }
 
   function haltCloudSyncUnauthorized() {
@@ -2286,6 +2420,11 @@
     else bar.setAttribute("hidden", "");
     refreshSessionKillBox();
     if (!pode) return;
+    if (DK_SYNC_LOCAL_SERVER || window.DK_MODO_LOCAL === true) {
+      applyRedeInternaUi();
+      refreshRedeInternaStatus().catch((e) => console.warn("[DK rede interna] status", e));
+      return;
+    }
     refreshLastBackupPanel().catch((e) => console.warn("[DK backup] panel", e));
     probeSupabaseCloudHealth().catch((e) => console.warn("[DK cloud] health", e));
   }
@@ -5870,7 +6009,8 @@
       return { ok: true, skipped: true, reason: "leitura_interativa" };
     }
     if (!isClienteAppPage()) presencaAoSincronizarNuvem();
-    if (basePacotesPronta() && !(opts && opts.completo)) {
+    const modoRedeInterna = DK_SYNC_LOCAL_SERVER || window.DK_MODO_LOCAL === true;
+    if (basePacotesPronta() && !(opts && opts.completo) && !modoRedeInterna) {
       try {
         return await puxarPacoteDoDia(window.__DK_pacotes.hojeYmd());
       } catch (e) {
@@ -5878,8 +6018,9 @@
         return { ok: false, error: e, pacote: "dia" };
       }
     }
-    const force = Boolean(opts && opts.force);
-    const bypassLocalAuthority = Boolean(opts && opts.bypassLocalAuthority);
+    const force = Boolean(opts && opts.force) || modoRedeInterna;
+    const bypassLocalAuthority = Boolean(opts && opts.bypassLocalAuthority) || modoRedeInterna;
+    const replaceLocal = Boolean(opts && opts.replaceLocal) || modoRedeInterna;
     const clientePage = isClienteAppPage();
     if (clientePage) {
       return pullClienteCloudSnapshotLight(opts);
@@ -5899,13 +6040,16 @@
     if (!force && !isCloudSnapshotNewerThanLocal(data.updated_at) && !mergeNeeded) {
       return { ok: true, skipped: true, reason: "cloud_not_newer" };
     }
-    if (!mergeNeeded) {
+    if (!mergeNeeded && !replaceLocal) {
       noteCloudPullAppliedTimestamp(data.updated_at);
       return { ok: true, unchanged: true, revision: String(data.updated_at || data.revision || "") };
     }
     suppressCloudHook = true;
     try {
-      applyPayloadToLocalStorage(data.payload, { replace: false, lightSanitize: true });
+      applyPayloadToLocalStorage(data.payload, {
+        replace: replaceLocal,
+        lightSanitize: !modoRedeInterna,
+      });
     } finally {
       suppressCloudHook = false;
     }
@@ -6348,6 +6492,10 @@
   async function refreshLiveCloudStamp() {
     const el = document.getElementById("dk-cloud-oficial-agora");
     if (!el) return;
+    if (DK_SYNC_LOCAL_SERVER || window.DK_MODO_LOCAL === true) {
+      await refreshRedeInternaStatus();
+      return;
+    }
     try {
       const rev = await fetchCloudSnapshotRevision();
       if (!rev) {
@@ -6362,6 +6510,11 @@
   }
 
   async function refreshLastBackupPanel() {
+    if (DK_SYNC_LOCAL_SERVER || window.DK_MODO_LOCAL === true) {
+      applyRedeInternaUi();
+      await refreshRedeInternaStatus();
+      return;
+    }
     const panel = document.getElementById("dk-backup-last-info");
     const textEl = document.getElementById("dk-backup-last-info-text");
     void refreshLiveCloudStamp();

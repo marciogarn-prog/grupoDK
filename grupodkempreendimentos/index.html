@@ -36,10 +36,10 @@
   <meta name="apple-mobile-web-app-title" content="Grupo DK">
   <meta name="dk-client-protocol" content="20260913">
   <link rel="apple-touch-icon" id="dk-apple-touch-icon" href="/icons/icon-grupodk-192.png">
-  <link rel="stylesheet" href="styles.css?v=20261209instalador1">
+  <link rel="stylesheet" href="styles.css?v=20261209local7">
   <link rel="stylesheet" href="portal-miel.css?v=20260820check-n2">
   <link rel="icon" id="dk-icon" href="/icons/icon-grupodk-192.png" type="image/png">
-  <script src="dk-modo-local.js?v=20261209local1"></script>
+  <script src="dk-modo-local.js?v=20261209local7"></script>
   <script src="dk-app-scope.js?v=20261023mobhero"></script>
   <script src="dk-deploy-channel.js?v=20260829sem-demo"></script>
   <script src="dk-oficial-cadastro-guard.js?v=20261110cli0435"></script>
@@ -145,7 +145,7 @@
 
     <div class="site-publico__abertura">
       <section class="site-publico__hero">
-        <img class="site-publico__hero-foto" src="/images/dk-hero-entrega.png?v=20261022orla" alt="Entregador da DK Locadora com a moto vermelha no pôr do sol, em frente à ponte de Petrolina" width="1870" height="841" decoding="async">
+        <img class="site-publico__hero-foto" src="/images/dk-hero-entrega.png?v=20261022orla" alt="Entregador da DK Locadora com a moto vermelha no pôr do sol, em frente à ponte de Petrolina" width="1870" height="841" decoding="async" loading="lazy" fetchpriority="low">
         <div class="site-publico__hero-sombra" aria-hidden="true"></div>
         <div class="site-publico__hero-copy">
           <p class="site-hero-copy__olho"><i aria-hidden="true"></i> <span class="site-hero-copy__olho-desk">Locadora de motos • Petrolina e Juazeiro</span><span class="site-hero-copy__olho-mob">Locadora Petrolina e Juazeiro</span></p>
@@ -954,10 +954,11 @@
           <button type="button" class="btn-primary btn-secondary-outline" id="btn-sair">Sair</button>
         </div>
         <div id="portal-cloud-sync-bar" class="portal-cloud-sync-bar hidden" hidden data-equipa-nuvem="1" aria-live="polite">
-          <p class="subtext portal-cloud-sync-bar__lead">
+          <p id="portal-cloud-sync-bar-lead" class="subtext portal-cloud-sync-bar__lead">
             Nuvem <strong>redundante</strong>: cada guardar grava em <strong>Supabase</strong> e numa <strong>cópia Redis</strong> (Vercel). Se um falhar, o outro atende no carregar.
             Use <strong>Carregar da nuvem</strong> noutro PC. Backup por e-mail → <strong>marciogarn@gmail.com</strong>; <strong>Importar backup</strong> restaura .json/.json.gz.
           </p>
+          <p id="portal-rede-interna-status" class="portal-rede-interna-status hidden" role="status" aria-live="polite"></p>
           <p id="portal-cloud-supabase-status" class="portal-cloud-supabase-status hidden" role="alert"></p>
           <div class="portal-cloud-sync-bar__row">
             <div class="portal-cloud-sync-bar__actions">
@@ -967,7 +968,7 @@
               <button type="button" class="btn-primary btn-secondary-outline" id="btn-dk-backup-import">Importar backup</button>
             </div>
             <aside id="dk-backup-last-info" class="dk-backup-last-info" aria-live="polite">
-              <p class="dk-backup-last-info__title">Último backup enviado</p>
+              <p id="dk-backup-last-info-title" class="dk-backup-last-info__title">Último backup enviado</p>
               <p id="dk-backup-last-info-text" class="dk-backup-last-info__text subtext">A carregar…</p>
               <p id="dk-cloud-oficial-agora" class="dk-backup-last-info__text subtext">A consultar a nuvem oficial…</p>
             </aside>
@@ -976,7 +977,7 @@
           <p id="portal-cloud-sync-msg" class="portal-feedback" role="status"></p>
           <div id="portal-session-kill-box" class="portal-session-kill hidden" hidden data-apenas-ceo="1">
             <h3 class="portal-session-kill__title">CONTROLE DE SESSÕES</h3>
-            <p class="subtext portal-session-kill__lead">Bloqueia no servidor a autorização das outras sessões. Não apaga cadastros nem a nuvem. A sessão do Administrador CEO neste computador não é encerrada.</p>
+            <p id="portal-session-kill-lead" class="subtext portal-session-kill__lead">Bloqueia no servidor a autorização das outras sessões. Não apaga cadastros nem a nuvem. A sessão do Administrador CEO neste computador não é encerrada.</p>
             <button type="button" id="btn-dk-session-kill" class="btn-primary portal-session-kill__btn">BLOQUEAR OUTRAS SESSÕES</button>
             <p id="portal-session-kill-status" class="subtext portal-session-kill__status" role="status"></p>
           </div>
@@ -6552,8 +6553,8 @@
   <script src="data/dk-banco-cadastro-vazio.js?v=20260607instalacao-limpa"></script>
   <script type="module" src="supabase-init.js?v=5"></script>
   <script src="dk-lancamento-protocolo.js?v=20261021sync-pag" defer></script>
-  <script src="dk-portal-api-auth.js?v=20261109sessaoAtiva"></script>
-  <script src="app.js?v=20261116relgeral1" defer></script>
+  <script src="dk-portal-api-auth.js?v=20261209local7"></script>
+  <script src="app.js?v=20261209local7" defer></script>
   <script src="cliente-notificacoes.js?v=20260904avisos-fix" defer></script>
   <script src="portal-cliente-geo-mapa.js?v=20261007area" defer></script>
   <script src="portal-cliente-codigo-admin.js?v=20260904hierarquia" defer></script>
@@ -6568,7 +6569,7 @@
   <script src="dk-bg-read.js?v=20261028bg2" defer></script>
   <script src="portal-pagamento-store.js?v=20261103fase7" defer></script>
   <script src="dk-aluguel-ciclo-v2.js?v=20261111mtdesc0" defer></script>
-  <script src="portal-locadora-ui.js?v=20261116relgeral1" defer></script>
+  <script src="portal-locadora-ui.js?v=20261209local7" defer></script>
   <script src="portal-manutencao-cliente.js?v=20261112manutdia1" defer></script>
   <script src="portal-lancamento-multa.js?v=20261112multadia1" defer></script>
   <script src="portal-dk-sync.js?v=20261104rtA1" defer></script>
@@ -6624,8 +6625,8 @@
   <script src="portal-comprovantes-cliente.js?v=20260907plat-and" defer></script>
   <script src="portal-pacotes.js?v=20261110vm10" defer></script>
   <script src="portal-maquina-virtual.js?v=20261112bcmenu1" defer></script>
-  <script src="portal-supabase-sync.js?v=20261209local1" defer></script>
+  <script src="portal-supabase-sync.js?v=20261209local7" defer></script>
   <script src="portal-locacao-pg.js?v=20261111pagpg1" defer></script>
-  <script src="dk-offline-operacao.js?v=20260829offline-op" defer></script>
+  <script src="dk-offline-operacao.js?v=20261209local4" defer></script>
 </body>
 </html>
