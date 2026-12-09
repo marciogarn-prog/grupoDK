@@ -36,7 +36,21 @@
     return /Windows/i.test(ua) || plat === "Win32" || plat === "Win64";
   }
 
+  function isRedeInternaLocal() {
+    try {
+      if (window.DK_MODO_LOCAL === true) return true;
+      if (String(window.localStorage.getItem("dk_modo_local") || "") === "1") return true;
+      var q = String(window.location.search || "");
+      if (/[?&]dkModo=local\b/i.test(q) || /[?&]dkModo=1\b/i.test(q)) return true;
+    } catch (e) {
+      /* ignore */
+    }
+    return false;
+  }
+
   function isOperacaoOfflineTarget() {
+    /* Rede interna: postos só falam com o servidor local — não usa este fluxo de nuvem. */
+    if (isRedeInternaLocal()) return false;
     if (document.getElementById("view-home") == null) return false;
     return isInstalledPwa() && isWindowsPlatform();
   }
@@ -482,6 +496,17 @@
   });
 
   function boot() {
+    if (isRedeInternaLocal()) {
+      try {
+        unblockUi();
+        document.getElementById("dkOfflineBlockOverlay")?.classList.add("hidden");
+        document.body.classList.remove("dk-offline-blocked");
+      } catch {
+        /* ignore */
+      }
+      console.info("[DK] Rede interna: arranque offline/nuvem desligado (só servidor local).");
+      return;
+    }
     if (!isOperacaoOfflineTarget()) return;
     const run = () => startupInstalledPwa().catch((e) => console.warn("[DK offline] startup", e));
     if (typeof window.__DK_fetchCloudSnapshotPayload === "function") {
