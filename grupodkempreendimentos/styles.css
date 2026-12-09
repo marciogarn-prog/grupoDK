@@ -4783,6 +4783,16 @@ body.dk-modo-rede-interna #btn-dk-backup-email {
   display: none !important;
 }
 
+/* Modo instalador/rede interna: esconde a home pública do site. */
+html.dk-modo-rede-interna #view-home,
+body.dk-modo-rede-interna #view-home {
+  display: none !important;
+}
+html.dk-modo-rede-interna .site-publico__header,
+body.dk-modo-rede-interna .site-publico__header {
+  /* mantém header mínimo se necessário; a home marketing some */
+}
+
 .portal-cloud-supabase-status {
   margin: 0 0 0.65rem;
   padding: 0.55rem 0.75rem;

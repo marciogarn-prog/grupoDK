@@ -5,7 +5,7 @@ using System.Text;
 using System.Windows.Forms;
 
 class DkSistemaLocalSetup {
-  const string ServerUrl = "http://192.168.1.107:3000/?dkModo=local";
+  const string ServerUrl = "http://192.168.1.107:3000/?dkModo=local#locadora/empresa";
   const string AppName = "DK Sistema (Rede Interna)";
 
   [STAThread]
@@ -17,67 +17,100 @@ class DkSistemaLocalSetup {
         "GrupoDK", "SistemaRedeInterna");
       Directory.CreateDirectory(baseDir);
 
-      var configPath = Path.Combine(baseDir, "config.json");
-      File.WriteAllText(configPath,
+      File.WriteAllText(
+        Path.Combine(baseDir, "config.json"),
         "{\n  \"serverUrl\": \"" + ServerUrl.Replace("\"", "") + "\",\n  \"modo\": \"local\",\n  \"instaladoEm\": \"" +
-        DateTime.Now.ToString("o") + "\"\n}\n", Encoding.UTF8);
+        DateTime.Now.ToString("o") + "\"\n}\n",
+        Encoding.UTF8);
 
       var iconSrc = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "icon-grupodk.ico");
       var iconDst = Path.Combine(baseDir, "dk-sistema.ico");
-      if (File.Exists(iconSrc)) {
-        File.Copy(iconSrc, iconDst, true);
+      if (File.Exists(iconSrc)) File.Copy(iconSrc, iconDst, true);
+      if (!File.Exists(iconDst)) {
+        try {
+          using (var wc = new System.Net.WebClient()) {
+            wc.DownloadFile("http://192.168.1.107:3000/instaladores/icon-grupodk.ico", iconDst);
+          }
+        } catch {
+          /* sem ícone custom — o atalho ainda abre o sistema */
+        }
       }
 
-      // Launcher VBS: janela sem CMD preto + ícone DK
-      var vbsPath = Path.Combine(baseDir, "Abrir-DK-Sistema.vbs");
       var edge = FindBrowser("msedge.exe");
       var chrome = FindBrowser("chrome.exe");
       var browser = !string.IsNullOrEmpty(edge) ? edge : chrome;
-      var vbs = new StringBuilder();
-      vbs.AppendLine("On Error Resume Next");
+
+      // Launcher .cmd de reserva
+      var cmdPath = Path.Combine(baseDir, "Abrir-DK-Sistema.cmd");
+      var cmd = new StringBuilder();
+      cmd.AppendLine("@echo off");
       if (!string.IsNullOrEmpty(browser)) {
-        vbs.AppendLine("CreateObject(\"WScript.Shell\").Run \"\"\"" + browser.Replace("\"", "") +
-          "\"\" --app=" + ServerUrl + " --new-window\", 1, False");
+        cmd.AppendLine("start \"\" \"" + browser + "\" --app=\"" + ServerUrl + "\" --new-window");
       } else {
-        vbs.AppendLine("CreateObject(\"WScript.Shell\").Run \"" + ServerUrl + "\", 1, False");
+        cmd.AppendLine("start \"\" \"" + ServerUrl + "\"");
       }
-      File.WriteAllText(vbsPath, vbs.ToString(), Encoding.ASCII);
+      File.WriteAllText(cmdPath, cmd.ToString(), Encoding.ASCII);
 
       var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+      var desktop2 = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Desktop");
+      var publicDesktop = Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory);
       var startMenuPrograms = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.StartMenu), "Programs", "Grupo DK");
       Directory.CreateDirectory(startMenuPrograms);
-      var startMenuRoot = Environment.GetFolderPath(Environment.SpecialFolder.StartMenu);
 
-      var desktopLnk = Path.Combine(desktop, AppName + ".lnk");
-      var startLnk = Path.Combine(startMenuPrograms, AppName + ".lnk");
-      var startRootLnk = Path.Combine(startMenuRoot, AppName + ".lnk");
+      string[] lnkPaths = {
+        Path.Combine(desktop, AppName + ".lnk"),
+        Path.Combine(desktop2, AppName + ".lnk"),
+        Path.Combine(publicDesktop, AppName + ".lnk"),
+        Path.Combine(startMenuPrograms, AppName + ".lnk"),
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.StartMenu), AppName + ".lnk"),
+      };
 
-      CreateShortcut(desktopLnk, vbsPath, baseDir, iconDst, AppName);
-      CreateShortcut(startLnk, vbsPath, baseDir, iconDst, AppName);
-      CreateShortcut(startRootLnk, vbsPath, baseDir, iconDst, AppName);
+      foreach (var lnk in lnkPaths) {
+        try {
+          if (string.IsNullOrEmpty(lnk)) continue;
+          var dir = Path.GetDirectoryName(lnk);
+          if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
+          if (!string.IsNullOrEmpty(browser)) {
+            CreateBrowserShortcut(lnk, browser, ServerUrl, baseDir, iconDst, AppName);
+          } else {
+            CreateShortcut(lnk, cmdPath, baseDir, iconDst, AppName);
+          }
+        } catch {
+          /* tenta o próximo destino */
+        }
+      }
 
-      // Tenta fixar no Menu Iniciar (Win10/11: o utilizador também pode clicar com o botão direito → Fixar)
-      TryPinToStart(startLnk);
+      TryPinToStart(Path.Combine(startMenuPrograms, AppName + ".lnk"));
+
+      var createdDesktop = File.Exists(Path.Combine(desktop, AppName + ".lnk"))
+        || File.Exists(Path.Combine(desktop2, AppName + ".lnk"))
+        || File.Exists(Path.Combine(publicDesktop, AppName + ".lnk"));
 
       MessageBox.Show(
         "Instalação concluída.\n\n" +
-        "Atalhos:\n" +
-        "• Área de Trabalho\n" +
-        "• Menu Iniciar → Grupo DK\n\n" +
-        "Se não aparecer na barra do Iniciar: abra o Menu Iniciar, procure\n" +
-        "«DK Sistema», clique com o botão direito → Fixar no Início\n" +
-        "(e opcionalmente Fixar na barra de tarefas).\n\n" +
-        "Servidor: " + ServerUrl,
+        (createdDesktop ? "Ícone criado na Área de Trabalho.\n" : "Aviso: não foi possível criar o ícone na Área de Trabalho automaticamente.\n") +
+        "Também no Menu Iniciar → Grupo DK.\n\n" +
+        "Para fixar na barra de tarefas: botão direito no ícone → Fixar na barra de tarefas.\n\n" +
+        "Abre direto a Área da equipa (sem a página inicial do site).\n" +
+        ServerUrl,
         "DK Sistema — Rede Interna",
         MessageBoxButtons.OK,
         MessageBoxIcon.Information);
 
-      Process.Start(new ProcessStartInfo {
-        FileName = "wscript.exe",
-        Arguments = "\"" + vbsPath + "\"",
-        UseShellExecute = true
-      });
+      if (!string.IsNullOrEmpty(browser)) {
+        Process.Start(new ProcessStartInfo {
+          FileName = browser,
+          Arguments = "--app=\"" + ServerUrl + "\" --new-window",
+          UseShellExecute = true
+        });
+      } else {
+        Process.Start(new ProcessStartInfo {
+          FileName = cmdPath,
+          UseShellExecute = true
+        });
+      }
     } catch (Exception ex) {
       MessageBox.Show("Falha na instalação:\n" + ex.Message, "DK Sistema",
         MessageBoxButtons.OK, MessageBoxIcon.Error);
@@ -101,6 +134,21 @@ class DkSistemaLocalSetup {
     return "";
   }
 
+  static void CreateBrowserShortcut(string lnkPath, string browserExe, string url, string workDir, string iconPath, string description) {
+    var shellType = Type.GetTypeFromProgID("WScript.Shell");
+    dynamic shell = Activator.CreateInstance(shellType);
+    dynamic shortcut = shell.CreateShortcut(lnkPath);
+    shortcut.TargetPath = browserExe;
+    shortcut.Arguments = "--app=\"" + url + "\" --new-window";
+    shortcut.WorkingDirectory = workDir;
+    shortcut.WindowStyle = 1;
+    shortcut.Description = description;
+    if (!string.IsNullOrEmpty(iconPath) && File.Exists(iconPath)) {
+      shortcut.IconLocation = iconPath;
+    }
+    shortcut.Save();
+  }
+
   static void CreateShortcut(string lnkPath, string target, string workDir, string iconPath, string description) {
     var shellType = Type.GetTypeFromProgID("WScript.Shell");
     dynamic shell = Activator.CreateInstance(shellType);
@@ -117,10 +165,12 @@ class DkSistemaLocalSetup {
 
   static void TryPinToStart(string lnkPath) {
     try {
+      if (!File.Exists(lnkPath)) return;
       var ps = Path.Combine(Path.GetTempPath(), "dk-pin-start.ps1");
       File.WriteAllText(ps,
-        "$s = (New-Object -ComObject Shell.Application).Namespace((Split-Path '" + lnkPath.Replace("'", "''") + "'));" +
-        "$i = $s.ParseName((Split-Path '" + lnkPath.Replace("'", "''") + "' -Leaf));" +
+        "$p = '" + lnkPath.Replace("'", "''") + "';" +
+        "$s = (New-Object -ComObject Shell.Application).Namespace((Split-Path $p));" +
+        "$i = $s.ParseName((Split-Path $p -Leaf));" +
         "if ($i) { $i.InvokeVerb('pintohome') }",
         Encoding.UTF8);
       var pinProc = Process.Start(new ProcessStartInfo {

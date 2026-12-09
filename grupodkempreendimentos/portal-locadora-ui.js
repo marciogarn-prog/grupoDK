@@ -34681,6 +34681,16 @@
   }
 
   function portalBootHashERestauracao() {
+    if (window.DK_MODO_LOCAL === true) {
+      const h0 = String(window.location.hash || "").toLowerCase();
+      if (!h0.startsWith("#locadora")) {
+        try {
+          history.replaceState(null, "", location.pathname + location.search + "#locadora/empresa");
+        } catch {
+          location.hash = "locadora/empresa";
+        }
+      }
+    }
     applyPortalLocadoraHash();
     portalRestaurarAreaLogadaAposRecarga();
   }

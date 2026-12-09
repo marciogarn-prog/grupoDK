@@ -60,13 +60,29 @@
         host === "127.0.0.1" ||
         host.indexOf("dk-almoxarifado") >= 0;
       if (!localHost && /^https?:/i.test(w.DK_SERVIDOR_LOCAL)) {
-        var dest = w.DK_SERVIDOR_LOCAL + "/?dkModo=local";
-        if (String(w.location.href).indexOf(dest) !== 0) {
-          w.location.replace(dest);
-        }
+        var dest = w.DK_SERVIDOR_LOCAL + "/?dkModo=local#locadora/empresa";
+        w.location.replace(dest);
+        return;
       }
     } catch (e5) {
       /* ignore */
+    }
+    /* Não mostrar a home pública do site — ir direto à Área da equipa / login. */
+    try {
+      var hash = String(w.location.hash || "").toLowerCase();
+      if (!hash || hash === "#" || hash === "#/" || hash.indexOf("#locadora") !== 0) {
+        if (w.history && typeof w.history.replaceState === "function") {
+          w.history.replaceState(null, "", w.location.pathname + w.location.search + "#locadora/empresa");
+        } else {
+          w.location.hash = "locadora/empresa";
+        }
+      }
+    } catch (e6) {
+      try {
+        w.location.hash = "locadora/empresa";
+      } catch (e7) {
+        /* ignore */
+      }
     }
     console.info("[DK] Modo rede interna ativo → " + w.DK_SERVIDOR_LOCAL);
   } catch (err) {
