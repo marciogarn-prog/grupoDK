@@ -3197,10 +3197,8 @@ function mergeCadastroHistoricoImutavel(key, previousList, incomingList) {
       const pl = plateKey(v.placa);
       const tip = String(v.codigo || v.tipoPlanilha || "").trim().toUpperCase();
       const modelo = String(v.modelo || "").trim().toUpperCase();
-      const opCpf = String(v.cadastradoPorCpf || v.registradoPorCpf || "").replace(/\D/g, "");
-      const opNome = String(v.cadastradoPorNome || v.registradoPorNome || "").trim();
-      const opLabel = String(v.cadastradoPorLabel || v.registradoPorLabel || "").trim();
-      if (!opCpf && !opNome && !opLabel) return true;
+      /* Frota do servidor/planilha pode não ter operador — sem placa é que é fantasma. */
+      if (!pl) return true;
       if (/^(AAA|BBB|CCC)0/i.test(pl)) return true;
       if (pl === "QWE9Z99") return true;
       if (tip === "Z1" || tip === "HR70") return true;

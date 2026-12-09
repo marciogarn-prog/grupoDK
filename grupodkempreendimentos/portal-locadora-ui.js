@@ -72,6 +72,18 @@
       if (!raw) return;
       const marca = localStorage.getItem(PORTAL_SESSAO_BUILD_KEY);
       if (marca === PORTAL_SESSAO_BUILD_ID) return;
+      /* Rede interna: login leve (app-local) pode não gravar a marca — só atualiza, não desloga. */
+      if (window.DK_MODO_LOCAL === true) {
+        try {
+          const s = JSON.parse(raw);
+          if (s?.tipo === "admin") {
+            localStorage.setItem(PORTAL_SESSAO_BUILD_KEY, PORTAL_SESSAO_BUILD_ID);
+            return;
+          }
+        } catch {
+          /* cai no fluxo normal */
+        }
+      }
       if (typeof clearSession === "function") clearSession();
       else localStorage.removeItem("dk_sessao_cliente");
       localStorage.removeItem(PORTAL_SESSAO_BUILD_KEY);
@@ -2751,7 +2763,8 @@
   }
 
   function finalizarLoginEquipaPortal(funcionario, plataforma) {
-    const platRaw = plataforma || portalLerPlataformaSessao();
+    const platRaw =
+      window.DK_MODO_LOCAL === true ? "windows" : plataforma || portalLerPlataformaSessao();
     const plat = platRaw === "android" ? "android" : "windows";
     if (plat === "android" && !portalFuncionarioEhCeo(funcionario)) {
       portalLimparPlataformaUi();
@@ -3039,6 +3052,10 @@
   ].filter(Boolean);
 
   function showView(which) {
+    /* Rede interna: nunca site público / home marketing — só área de trabalho. */
+    if (window.DK_MODO_LOCAL === true && (which === "site" || which === "home" || !which)) {
+      which = "unit";
+    }
     const map = {
       site: viewSite,
       home: viewHome,
@@ -3057,9 +3074,22 @@
       v.classList.remove("view--active");
       v.setAttribute("aria-hidden", "true");
     });
-    const target = map[which] || viewHome;
+    let target = map[which] || viewHome;
+    if (window.DK_MODO_LOCAL === true && (target === viewSite || target === viewHome)) {
+      target = viewUnit || viewUnidadeEmpresa || target;
+    }
     target.classList.add("view--active");
     target.setAttribute("aria-hidden", "false");
+    if (window.DK_MODO_LOCAL === true) {
+      try {
+        viewSite?.classList.remove("view--active");
+        viewSite?.setAttribute("aria-hidden", "true");
+        viewHome?.classList.remove("view--active");
+        viewHome?.setAttribute("aria-hidden", "true");
+      } catch {
+        /* ignore */
+      }
+    }
     /* Troca de tela: consulta a VM e baixa só se houver novidade (seq). */
     if (typeof window.__DK_vmNaTrocaDeTela === "function") {
       try {
@@ -3234,6 +3264,17 @@
   }
 
   function portalAbrirLoginNoSite() {
+    if (window.DK_MODO_LOCAL === true) {
+      try {
+        window.location.replace(
+          String(window.DK_SERVIDOR_LOCAL || window.location.origin).replace(/\/$/, "") +
+            "/app-local.html?dkModo=local"
+        );
+      } catch {
+        window.location.href = "/app-local.html?dkModo=local";
+      }
+      return;
+    }
     showView("site");
     setPortalHash("");
     const panel = document.getElementById("siteLoginEquipa");
@@ -3289,9 +3330,23 @@
       resetPortalLoginFormularioETipoAcesso();
       portalFecharLoginNoSite();
       finalizarLoginEquipaPortal(funcAdmin);
+      /* Rede interna: já na área de trabalho (Operação / Manutenção / etc.). */
+      if (window.DK_MODO_LOCAL === true) {
+        try {
+          hideAllPanels();
+          panelLogado?.classList.remove("hidden");
+          portalAplicarVisibilidadeEquipaPorPerfil();
+        } catch {
+          /* ignore */
+        }
+      }
       return;
     }
 
+    if (window.DK_MODO_LOCAL === true) {
+      portalAbrirLoginNoSite();
+      return;
+    }
     portalAbrirLoginNoSite();
   }
 
@@ -3996,6 +4051,12 @@
     const id = portalAreaLockId(area);
     if (!id) return true;
     if (portalAreaLockIdAtual === id) return true;
+    /* Rede interna: sem Redis de ocupação — nunca bloquear abertura das telas. */
+    if (window.DK_MODO_LOCAL === true) {
+      portalAreaLockIdAtual = id;
+      portalAreaLockMarca = Date.now();
+      return true;
+    }
     try {
       const marca = Date.now();
       const { res, data } = await portalAreaTrabalhoPedido(id, "entrar", marca);
@@ -4068,6 +4129,8 @@
       let nome = base[id] || "";
       if (portalAreaLockIdAtual && id === portalAreaLockIdAtual) nome = portalNomeSessaoArea() || nome;
       else if (eu && portalNomeChaveOcupacao(nome) === eu) nome = "";
+      /* Rede interna: sem cadeado Redis — não pintar OCUPADO. */
+      if (window.DK_MODO_LOCAL === true) nome = "";
       let el = btn.querySelector(".btn-operacao-cmd__ocupado");
       if (!el) {
         el = document.createElement("span");
@@ -4213,6 +4276,7 @@
           nome: String(s.nome || "").trim() || "Administrador",
           role: "owner",
           empresa: portalEmpresaDoFuncionario(s),
+          acessos: s.acessos && typeof s.acessos === "object" ? s.acessos : undefined,
         };
       }
       return {
@@ -4220,6 +4284,7 @@
         nome: String(s.nome || "").trim(),
         role: role || "operacao",
         empresa: portalEmpresaDoFuncionario(s),
+        acessos: s.acessos && typeof s.acessos === "object" ? s.acessos : undefined,
       };
     } catch {
       return null;
@@ -18346,6 +18411,11 @@
 
   function portalAbrirAvisoNuvemCliente(texto, geracao) {
     if (geracao != null && geracao !== portalClienteMsgGeracao) return;
+    /* Rede interna: nunca diálogo «Nuvem indisponível» — a base é o servidor local. */
+    if (window.DK_MODO_LOCAL === true) {
+      portalMsgCliente(texto || "A trabalhar com o servidor local.", geracao);
+      return;
+    }
     const modal = document.getElementById("portalNuvemOfflineModal");
     const txt = document.getElementById("portalNuvemOfflineTexto");
     if (!modal || !txt) {
@@ -18467,6 +18537,20 @@
 
   async function portalLerClientesNuvem() {
     const headers = typeof dkPortalCloudFetchHeaders === "function" ? dkPortalCloudFetchHeaders() : {};
+    /* Rede interna: a base é o snapshot do servidor local — nunca nuvem. */
+    if (window.DK_MODO_LOCAL === true) {
+      try {
+        const snapUrl = `/api/dk-cloud-snapshot?label=default&nocache=${Date.now()}`;
+        const snapRes = await fetch(snapUrl, { cache: "no-store", headers });
+        const snap = await snapRes.json().catch(() => ({}));
+        const lista = snap?.payload?.dk_clientes_cadastro;
+        if (snapRes.ok && Array.isArray(lista) && lista.length) {
+          return { ok: true, lista, source: "servidor_local" };
+        }
+      } catch {
+        /* cai no cadastro-clientes local */
+      }
+    }
     const q = typeof dkPortalCloudChannelQuery === "function" ? dkPortalCloudChannelQuery() : "";
     const sep = q ? (String(q).startsWith("?") ? "&" : "?") : "?";
     const url = `/api/cadastro-clientes${q || ""}${sep}nocache=${Date.now()}`;
@@ -18740,7 +18824,13 @@
 
   async function portalAlinharClientesAoEntrarNaTela() {
     const geracao = ++portalClienteMsgGeracao;
-    portalMsgCliente("A comparar o cadastro deste PC com a nuvem…", geracao);
+    const modoLocal = window.DK_MODO_LOCAL === true;
+    portalMsgCliente(
+      modoLocal
+        ? "A carregar o cadastro de clientes do servidor local…"
+        : "A comparar o cadastro deste PC com a nuvem…",
+      geracao
+    );
     try {
       portalPurgarClientesExcluidosLocal();
     } catch {
@@ -18763,8 +18853,12 @@
       return { ok: true, iguais: true, geracao };
     }
     if (nuvem.lista.length) {
-      portalMsgCliente(DK_MSG_BAIXANDO_NUVEM, geracao);
-      portalAplicarClientesOficiaisNoPc(nuvem.lista, { replace: fontePg });
+      portalMsgCliente(
+        modoLocal ? "A aplicar o cadastro do servidor neste PC…" : DK_MSG_BAIXANDO_NUVEM,
+        geracao
+      );
+      /* Rede interna: o servidor manda — substitui a cópia do PC. */
+      portalAplicarClientesOficiaisNoPc(nuvem.lista, { replace: fontePg || modoLocal });
       try {
         refreshOperacaoClienteTotalCadastrados();
       } catch {
@@ -18778,8 +18872,9 @@
     /*
      * PostgreSQL é a fonte oficial: após baixar a lista, o PC fica com a cópia da nuvem.
      * Nunca reenviar os 400+ clientes em loop de upsert (travava a mensagem «A comparar…»).
+     * Rede interna: também não reenvia em massa — o snapshot do servidor já é a base.
      */
-    if (fontePg) {
+    if (fontePg || modoLocal) {
       return { ok: true, iguais: true, geracao, baixados: nuvem.lista.length };
     }
     portalMsgCliente(DK_MSG_ENVIANDO_CLIENTE, geracao);
@@ -22519,6 +22614,7 @@
 
   try {
     window.__DK_portalRefreshOperacaoLocal = portalRefreshOperacaoLocal;
+    window.__DK_portalUpsertFuncionarioNaEquipaLocal = portalUpsertFuncionarioNaEquipaLocal;
     window.__DK_portalOperacaoOnScreenChange = portalOperacaoOnScreenChange;
     window.__DK_portalRepintarPagamentosAbertos = portalRepintarPagamentosAbertos;
     window.__DK_portalSyncFluxoVeiculoNuvem = portalSyncFluxoVeiculoNuvem;
@@ -32658,7 +32754,10 @@
     setOperacaoFormPlaceholderVisible(false);
     syncOperacaoCadastroButtons("btn-operacao-cadastro-cliente");
     const totalEl = document.getElementById("operacaoClienteTotalCadastrados");
-    if (totalEl) totalEl.textContent = "A alinhar com a nuvem…";
+    if (totalEl) {
+      totalEl.textContent =
+        window.DK_MODO_LOCAL === true ? "A carregar do servidor…" : "A alinhar com a nuvem…";
+    }
     void (async () => {
       const sync = await portalAlinharClientesAoEntrarNaTela();
       portalConcluirAlinharClientes(sync);
@@ -32667,6 +32766,9 @@
   });
   async function portalAlinharVeiculosAoEntrarNaTela() {
     try {
+    const modoLocal = window.DK_MODO_LOCAL === true;
+    const totalEl = document.getElementById("operacaoVeiculoTotalCadastrados");
+    if (modoLocal && totalEl) totalEl.textContent = "A carregar do servidor…";
     const headers = typeof dkPortalCloudFetchHeaders === "function" ? dkPortalCloudFetchHeaders() : {};
     const q = typeof dkPortalCloudChannelQuery === "function" ? dkPortalCloudChannelQuery() : "";
     const sep = q ? (String(q).startsWith("?") ? "&" : "?") : "?";
@@ -32677,41 +32779,55 @@
       res = await fetch(url, { cache: "no-store", headers });
       data = await res.json().catch(() => ({}));
     } catch {
+      if (modoLocal && totalEl) totalEl.textContent = "Falha ao carregar do servidor";
       return { ok: false };
     }
     window.__DK_VEICULOS_PG = data?.source === "dk_veiculos";
-    if (!res.ok || !Array.isArray(data.data)) return { ok: false, source: data?.source || "" };
+    if (!res.ok || !Array.isArray(data.data)) {
+      if (modoLocal && totalEl) totalEl.textContent = "Servidor sem frota";
+      return { ok: false, source: data?.source || "" };
+    }
     const prev = window.__DK_suppressPortalCadastroPush;
     window.__DK_suppressPortalCadastroPush = true;
     try {
       if (typeof saveCadastro === "function" && typeof CAD_VEICULOS_KEY !== "undefined") {
-        const local = typeof loadCadastro === "function" ? loadCadastro(CAD_VEICULOS_KEY) : [];
-        /* União por placa/updatedAt — nunca substituir a lista inteira (PG pode estar
-           atrás do snapshot no estado Disponíveis/Manutenção). */
-        const merged =
-          typeof mergeCadastroHistoricoImutavel === "function"
-            ? mergeCadastroHistoricoImutavel(CAD_VEICULOS_KEY, local, data.data)
-            : typeof window.__DK_mergeCadastroVeiculoHistorico === "function"
-              ? (() => {
-                  const by = new Map();
-                  const nk = (p) =>
-                    typeof normalizePlate === "function"
-                      ? normalizePlate(String(p || ""))
-                      : String(p || "")
-                          .toUpperCase()
-                          .replace(/[^A-Z0-9]/g, "");
-                  const add = (v) => {
-                    const k = nk(v?.placa);
-                    if (!k) return;
-                    const ex = by.get(k);
-                    by.set(k, ex ? window.__DK_mergeCadastroVeiculoHistorico(ex, v) : { ...v });
-                  };
-                  (Array.isArray(local) ? local : []).forEach(add);
-                  data.data.forEach(add);
-                  return Array.from(by.values());
-                })()
-              : data.data;
-        saveCadastro(CAD_VEICULOS_KEY, merged, { allowShrink: true, bypassImmutabilidadeCadastro: true });
+        /* Rede interna: o servidor manda — substitui a cópia deste navegador. */
+        let toSave = data.data;
+        if (!modoLocal) {
+          const local = typeof loadCadastro === "function" ? loadCadastro(CAD_VEICULOS_KEY) : [];
+          /* União por placa/updatedAt — nunca substituir a lista inteira (PG pode estar
+             atrás do snapshot no estado Disponíveis/Manutenção). */
+          toSave =
+            typeof mergeCadastroHistoricoImutavel === "function"
+              ? mergeCadastroHistoricoImutavel(CAD_VEICULOS_KEY, local, data.data)
+              : typeof window.__DK_mergeCadastroVeiculoHistorico === "function"
+                ? (() => {
+                    const by = new Map();
+                    const nk = (p) =>
+                      typeof normalizePlate === "function"
+                        ? normalizePlate(String(p || ""))
+                        : String(p || "")
+                            .toUpperCase()
+                            .replace(/[^A-Z0-9]/g, "");
+                    const add = (v) => {
+                      const k = nk(v?.placa);
+                      if (!k) return;
+                      const ex = by.get(k);
+                      by.set(k, ex ? window.__DK_mergeCadastroVeiculoHistorico(ex, v) : { ...v });
+                    };
+                    (Array.isArray(local) ? local : []).forEach(add);
+                    data.data.forEach(add);
+                    return Array.from(by.values());
+                  })()
+                : data.data;
+        }
+        saveCadastro(CAD_VEICULOS_KEY, toSave, { allowShrink: true, bypassImmutabilidadeCadastro: true });
+        if (typeof PORTAL_VEICULOS_KEY !== "undefined") {
+          saveCadastro(PORTAL_VEICULOS_KEY, toSave, {
+            allowShrink: true,
+            bypassImmutabilidadeCadastro: true,
+          });
+        }
       }
     } finally {
       window.__DK_suppressPortalCadastroPush = prev;
@@ -33295,6 +33411,35 @@
     const prevHint = hint ? String(hint.textContent || "") : "";
     if (hint) hint.textContent = "A carregar locações do servidor…";
     try {
+      /* Rede interna: lista oficial do servidor → localStorage (relatório lê loadCadastro). */
+      if (window.DK_MODO_LOCAL === true) {
+        try {
+          if (typeof window.__DK_pullCloudSnapshotSilentMerge === "function") {
+            await window.__DK_pullCloudSnapshotSilentMerge({ force: true });
+          } else {
+            const headers =
+              typeof dkPortalCloudFetchHeaders === "function" ? dkPortalCloudFetchHeaders() : {};
+            const res = await fetch(`/api/cadastro-locacoes?nocache=${Date.now()}`, {
+              cache: "no-store",
+              headers,
+            });
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && Array.isArray(data.data) && typeof saveCadastro === "function") {
+              saveCadastro(CAD_LOCACOES_KEY, data.data, {
+                allowShrink: true,
+                bypassImmutabilidadeCadastro: true,
+              });
+            }
+          }
+        } catch (eLocal) {
+          console.warn("[DK portal] locações servidor local", eLocal);
+        }
+        const nLocal =
+          typeof loadCadastro === "function" && typeof CAD_LOCACOES_KEY !== "undefined"
+            ? (loadCadastro(CAD_LOCACOES_KEY) || []).length
+            : 0;
+        return { ok: nLocal > 0, source: "servidor_local", locacoes: nLocal };
+      }
       if (
         window.__DK_LOCACAO_PG === true &&
         typeof window.__DK_locacaoPgRecarregar === "function"
@@ -33303,7 +33448,20 @@
         const n = Array.isArray(window.__DK_locacoesPgCache)
           ? window.__DK_locacoesPgCache.length
           : 0;
-        if (n > 0) return { ok: true, source: "postgres", locacoes: n, raw: r };
+        if (n > 0) {
+          /* Relatório de rotatividade usa loadCadastro — espelha o cache PG. */
+          try {
+            if (typeof saveCadastro === "function" && typeof CAD_LOCACOES_KEY !== "undefined") {
+              saveCadastro(CAD_LOCACOES_KEY, window.__DK_locacoesPgCache, {
+                allowShrink: true,
+                bypassImmutabilidadeCadastro: true,
+              });
+            }
+          } catch {
+            /* ignore */
+          }
+          return { ok: true, source: "postgres", locacoes: n, raw: r };
+        }
         /* Cache vazio/erro PG: hidrata pelo snapshot oficial para o relatório não ficar zerado. */
         try {
           const row =
@@ -33318,6 +33476,16 @@
               window.__DK_locacoesPgCache = locs.slice();
             }
             window.__DK_LOCACAO_PG_ERRO = "";
+            try {
+              if (typeof saveCadastro === "function" && typeof CAD_LOCACOES_KEY !== "undefined") {
+                saveCadastro(CAD_LOCACOES_KEY, locs, {
+                  allowShrink: true,
+                  bypassImmutabilidadeCadastro: true,
+                });
+              }
+            } catch {
+              /* ignore */
+            }
             return { ok: true, source: "cloud-fallback", locacoes: locs.length };
           }
         } catch (eFb) {

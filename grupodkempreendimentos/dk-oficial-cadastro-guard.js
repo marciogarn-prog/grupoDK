@@ -288,10 +288,8 @@
     const modelo = String(record.modelo || record.marcaModelo || "")
       .trim()
       .toUpperCase();
-    const opCpf = String(record.cadastradoPorCpf || record.registradoPorCpf || "").replace(/\D/g, "");
-    const opNome = String(record.cadastradoPorNome || record.registradoPorNome || "").trim();
-    const opLabel = String(record.cadastradoPorLabel || record.registradoPorLabel || "").trim();
-    if (!opCpf && !opNome && !opLabel) return true;
+    /* Frota oficial (planilha/servidor) pode não trazer operador — não é fantasma. */
+    if (!placa) return true;
     if (OFICIAL_VEICULOS_PLACA_EXCLUIDOS.has(placa) || /^(AAA|BBB|CCC)0[A-C]\d{2}$/i.test(placa)) {
       return true;
     }

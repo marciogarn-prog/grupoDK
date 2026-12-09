@@ -2262,6 +2262,13 @@
   async function refreshLocacoesIntegrityAlert(opts = {}) {
     const alertEl = document.getElementById("portalLocacoesIntegridadeAlerta");
     if (!alertEl) return null;
+    /* Rede interna: não audita Redis×Supabase — o servidor local é a base. */
+    if (DK_SYNC_LOCAL_SERVER || window.DK_MODO_LOCAL === true) {
+      alertEl.textContent = "";
+      alertEl.classList.add("hidden");
+      alertEl.setAttribute("hidden", "");
+      return { ok: true, local: true, reason: "servidor_local" };
+    }
     if (!portalSessaoEhCeoTitular()) {
       alertEl.textContent = "";
       alertEl.classList.add("hidden");
@@ -2620,8 +2627,19 @@
           registrarSnapshotFalha(res, data);
           return lastGoodSnapshot || snapshotGetCache.data || null;
         }
-        const fonte = data?.source === "redis" || data?.source === "supabase" ? data.source : "";
-        if (!res.ok || data?.success !== true || !fonte) continue;
+        const fonteRaw = String(data?.source || "").trim().toLowerCase();
+        const fonte =
+          fonteRaw === "redis" ||
+          fonteRaw === "supabase" ||
+          fonteRaw === "local" ||
+          fonteRaw === "servidor_local"
+            ? fonteRaw === "servidor_local"
+              ? "local"
+              : fonteRaw
+            : "";
+        /* success pode faltar no servidor local — ok:true basta. */
+        const okBody = data?.success === true || data?.ok === true;
+        if (!res.ok || !okBody || !fonte) continue;
         const rev = String(data.revision || data.updated_at || "").trim();
         if (rev) {
           cloudBaseRevision = rev;
@@ -3410,7 +3428,10 @@
       return fetchCloudSnapshotPayloadClienteApp();
     }
     const row = await fetchRedundantSnapshotPayload(opts);
-    if (!row?.payload || (row.source !== "supabase" && row.source !== "redis")) return null;
+    const src = String(row?.source || "").toLowerCase();
+    const fonteOk =
+      src === "supabase" || src === "redis" || src === "local" || src === "servidor_local";
+    if (!row?.payload || !fonteOk) return null;
     if (row.revision || row.updated_at) {
       cloudBaseRevision = String(row.revision || row.updated_at);
       try {
@@ -3425,6 +3446,110 @@
       revision: row.revision || row.updated_at || null,
       source: row.source,
     };
+  }
+
+  /** Rede interna: grava só cadastros operacionais (~2MB), nunca o snapshot inteiro (~7MB → estoura localStorage). */
+  async function hydrateCadastrosRedeInterna(opts) {
+    const headers = dkCloudGetHeaders();
+    const timeoutMs = 90000;
+    const saveList = (keys, list) => {
+      if (!Array.isArray(list)) return;
+      const prev = window.__DK_suppressPortalCadastroPush;
+      window.__DK_suppressPortalCadastroPush = true;
+      try {
+        for (const k of keys) {
+          if (typeof saveCadastro === "function") {
+            saveCadastro(k, list, { allowShrink: true, bypassImmutabilidadeCadastro: true });
+          } else {
+            try {
+              localStorage.setItem(k, JSON.stringify(list));
+            } catch (e) {
+              console.warn("[DK rede interna] quota/localStorage", k, e);
+            }
+          }
+        }
+      } finally {
+        window.__DK_suppressPortalCadastroPush = prev;
+      }
+    };
+    const pullLista = async (apiFile, keys) => {
+      const res = await fetchWithCloudTimeout(
+        `/api/${apiFile}?nocache=${Date.now()}`,
+        { method: "GET", headers, cache: "no-store" },
+        timeoutMs
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !Array.isArray(data.data)) return 0;
+      saveList(keys, data.data);
+      return data.data.length;
+    };
+    try {
+      const clientes = await pullLista("cadastro-clientes", [
+        "dk_clientes_cadastro",
+        "dk_portal_clientes_cadastro",
+      ]);
+      const veiculos = await pullLista("cadastro-veiculos", [
+        "dk_veiculos_cadastro",
+        "dk_portal_veiculos_cadastro",
+      ]);
+      const locacoes = await pullLista("cadastro-locacoes", ["dk_locacoes_cadastro"]);
+      let funcionarios = 0;
+      try {
+        funcionarios = await pullLista("cadastro-funcionarios", ["dk_funcionarios_access"]);
+      } catch (eFunc) {
+        console.warn("[DK rede interna] funcionarios", eFunc);
+      }
+      try {
+        const metaRes = await fetchWithCloudTimeout(
+          `/api/dk-cloud-snapshot?meta=1&nocache=${Date.now()}`,
+          { method: "GET", headers, cache: "no-store" },
+          15000
+        );
+        const meta = await metaRes.json().catch(() => ({}));
+        if (metaRes.ok) {
+          noteCloudPullAppliedTimestamp(meta.updated_at || meta.revision);
+          if (meta.updated_at || meta.revision) {
+            cloudBaseRevision = String(meta.revision || meta.updated_at);
+            try {
+              window.__DK_CLOUD_REVISION = cloudBaseRevision;
+            } catch {
+              /* ignore */
+            }
+          }
+        }
+      } catch {
+        /* ignore */
+      }
+      try {
+        window.dispatchEvent(new CustomEvent("dk-locacoes-synced"));
+        window.dispatchEvent(new CustomEvent("dk-cloud-snapshot-applied"));
+      } catch {
+        /* ignore */
+      }
+      try {
+        window.__DK_hydrateFuncionariosAccess?.();
+      } catch {
+        /* ignore */
+      }
+      try {
+        window.__DK_portalRefreshOperacaoLocal?.();
+      } catch {
+        /* ignore */
+      }
+      return {
+        ok: true,
+        applied: true,
+        source: "servidor_local",
+        clientes,
+        veiculos,
+        locacoes,
+        funcionarios,
+        force: Boolean(opts && opts.force),
+      };
+    } catch (e) {
+      console.warn("[DK rede interna] hydrate", e);
+      return { ok: false, error: e, source: "servidor_local" };
+    }
   }
 
   function mergeRemoteSnapshotsBeforePush(supa, redis) {
@@ -6010,6 +6135,10 @@
     }
     if (!isClienteAppPage()) presencaAoSincronizarNuvem();
     const modoRedeInterna = DK_SYNC_LOCAL_SERVER || window.DK_MODO_LOCAL === true;
+    /* Rede interna: NÃO meter o JSON de 7MB no localStorage (quota ~5MB). Só cadastros. */
+    if (modoRedeInterna) {
+      return hydrateCadastrosRedeInterna(opts);
+    }
     if (basePacotesPronta() && !(opts && opts.completo) && !modoRedeInterna) {
       try {
         return await puxarPacoteDoDia(window.__DK_pacotes.hojeYmd());

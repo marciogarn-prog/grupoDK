@@ -8,10 +8,35 @@ const http = require("http");
 const fs = require("fs");
 const path = require("path");
 const { appKeyFromPath, applyAppHtmlIdentity } = require("./lib/dk-app-html-identity.cjs");
+const localSnapshot = require("./lib/dk-local-snapshot-store.cjs");
+const localPortalAuth = require("./lib/dk-local-portal-auth.cjs");
+const localMaquinaVirtual = require("./lib/dk-local-maquina-virtual.cjs");
 
 const PORT = Number(process.env.PORT) || 3000;
 const ROOT = __dirname;
 const LOCAL_CLIENTES_SYNC_FILE = path.join(ROOT, ".dk-clientes-sync.json");
+
+function loadEnvFile(filePath) {
+  try {
+    if (!fs.existsSync(filePath)) return;
+    const text = fs.readFileSync(filePath, "utf8");
+    for (const raw of text.split(/\r?\n/)) {
+      const line = raw.trim();
+      if (!line || line.startsWith("#") || !line.includes("=")) continue;
+      const i = line.indexOf("=");
+      const k = line.slice(0, i).trim();
+      let v = line.slice(i + 1).trim();
+      if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
+        v = v.slice(1, -1);
+      }
+      if (k && process.env[k] == null) process.env[k] = v;
+    }
+  } catch {
+    /* ignore */
+  }
+}
+loadEnvFile("C:\\DK-SERVER\\dk-local.env");
+loadEnvFile(path.join(ROOT, ".env.local"));
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -97,25 +122,280 @@ function sendPortalIndex(res, pathname) {
   res.end(html);
 }
 
+const MONITOR_LOG = path.join("C:\\DK-SERVER", "monitor-http.log");
+const monitorClients = new Map(); // ip -> { hits, lastPath, lastAt, firstAt }
+
+function clientIp(req) {
+  const xf = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
+  if (xf) return xf;
+  return String(req.socket && req.socket.remoteAddress ? req.socket.remoteAddress : "")
+    .replace(/^::ffff:/, "")
+    .trim();
+}
+
+function noteClient(req, pathname) {
+  try {
+    const ip = clientIp(req);
+    if (!ip || ip === "127.0.0.1" || ip === "::1") return;
+    const now = new Date().toISOString();
+    const prev = monitorClients.get(ip);
+    if (!prev) {
+      monitorClients.set(ip, { hits: 1, lastPath: pathname, lastAt: now, firstAt: now });
+      const line = `[${now}] NOVA_MAQUINA ip=${ip} path=${pathname}\n`;
+      try {
+        fs.appendFileSync(MONITOR_LOG, line, "utf8");
+      } catch {
+        /* ignore */
+      }
+      console.log(line.trim());
+    } else {
+      prev.hits += 1;
+      prev.lastPath = pathname;
+      prev.lastAt = now;
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
 const server = http.createServer((req, res) => {
   const pathname = toPathname(req.url);
+  noteClient(req, pathname);
 
-  // API local de sincronização: unifica cadastro entre navegadores no localhost.
-  if (pathname === "/api/cadastro-clientes") {
+  // Monitoramento: quem está a ligar ao servidor.
+  if (pathname === "/api/dk-monitor") {
     res.setHeader("Content-Type", "application/json; charset=utf-8");
     res.setHeader("Access-Control-Allow-Origin", "*");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type");
-    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    res.setHeader("Cache-Control", "no-store");
+    if (req.method === "OPTIONS") {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+    const clients = Array.from(monitorClients.entries())
+      .map(([ip, info]) => ({ ip, ...info }))
+      .sort((a, b) => String(b.lastAt).localeCompare(String(a.lastAt)));
+    res.writeHead(200);
+    res.end(
+      JSON.stringify({
+        ok: true,
+        server: "192.168.1.107:3000",
+        now: new Date().toISOString(),
+        clients,
+        total: clients.length,
+      })
+    );
+    return;
+  }
 
+  /* Login leve: só a raiz com ?dkModo=local (atalho antigo). index.html NÃO redireciona — evita loop. */
+  if (req.method === "GET" && pathname === "/") {
+    let q = {};
+    try {
+      q = Object.fromEntries(new URL(req.url, "http://localhost").searchParams.entries());
+    } catch {
+      q = {};
+    }
+    const modo = String(q.dkModo || "").toLowerCase();
+    if (modo === "local" || modo === "1") {
+      res.writeHead(302, {
+        Location: "/app-local.html?dkModo=local",
+        "Cache-Control": "no-store",
+      });
+      res.end();
+      return;
+    }
+  }
+
+  // Login local (equipa/cliente) — autentica contra o snapshot do servidor.
+  if (pathname === "/api/dk-portal-auth") {
+    if (req.method === "OPTIONS") {
+      localPortalAuth.handleOptions(res);
+      return;
+    }
+    if (req.method === "POST") {
+      readJsonBody(req, (err, body) => {
+        if (err) {
+          res.writeHead(400, { "Content-Type": "application/json; charset=utf-8" });
+          res.end(JSON.stringify({ ok: false, reason: "invalid_json" }));
+          return;
+        }
+        localPortalAuth.handlePost(res, body || {});
+      });
+      return;
+    }
+    res.writeHead(405, { "Content-Type": "application/json; charset=utf-8" });
+    res.end(JSON.stringify({ ok: false, reason: "method" }));
+    return;
+  }
+
+  // Máquinas virtuais locais (réplica das VMs da nuvem em C:\DK-SERVER\data\vms).
+  if (pathname === "/api/dk-maquina-virtual") {
+    if (req.method === "OPTIONS") {
+      localMaquinaVirtual.handleOptions(res);
+      return;
+    }
+    if (req.method === "GET") {
+      let query = {};
+      try {
+        query = Object.fromEntries(new URL(req.url, "http://localhost").searchParams.entries());
+      } catch {
+        query = {};
+      }
+      localMaquinaVirtual.handleGet(req, res, query);
+      return;
+    }
+    if (req.method === "POST") {
+      readJsonBody(req, (err, body) => {
+        if (err) {
+          const code = String(err.message || "") === "payload_too_large" ? 413 : 400;
+          res.writeHead(code, { "Content-Type": "application/json; charset=utf-8" });
+          res.end(JSON.stringify({ ok: false, reason: String(err.message || "invalid_request") }));
+          return;
+        }
+        localMaquinaVirtual.handlePost(req, res, body || {});
+      });
+      return;
+    }
+    res.writeHead(405, { "Content-Type": "application/json; charset=utf-8" });
+    res.end(JSON.stringify({ ok: false, reason: "method" }));
+    return;
+  }
+
+  // Ocupação de área (cadeado): no servidor local não há Redis — sempre livre.
+  if (pathname === "/api/dk-area-trabalho") {
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader(
+      "Access-Control-Allow-Headers",
+      "Content-Type, Authorization, X-DK-Portal-Token, X-DK-Deploy-Channel, X-DK-Client-Protocol, X-DK-User-Active"
+    );
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    res.setHeader("Cache-Control", "no-store");
+    if (req.method === "OPTIONS") {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+    if (req.method === "GET" || req.method === "POST") {
+      const livre = { ok: true, livre: true, local: true, areas: {}, sessoes: [] };
+      if (req.method === "POST") {
+        readJsonBody(req, () => {
+          res.writeHead(200);
+          res.end(JSON.stringify(livre));
+        });
+        return;
+      }
+      res.writeHead(200);
+      res.end(JSON.stringify(livre));
+      return;
+    }
+    res.writeHead(405);
+    res.end(JSON.stringify({ ok: false, reason: "method" }));
+    return;
+  }
+
+  // Presença da equipa: stub local (sem Redis).
+  if (pathname === "/api/dk-equipa-presenca") {
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader(
+      "Access-Control-Allow-Headers",
+      "Content-Type, Authorization, X-DK-Portal-Token, X-DK-Deploy-Channel, X-DK-Client-Protocol, X-DK-User-Active"
+    );
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    res.setHeader("Cache-Control", "no-store");
+    if (req.method === "OPTIONS") {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+    if (req.method === "GET" || req.method === "POST") {
+      const body = { ok: true, local: true, cpfs: [], sessoes: [] };
+      if (req.method === "POST") {
+        readJsonBody(req, () => {
+          res.writeHead(200);
+          res.end(JSON.stringify(body));
+        });
+        return;
+      }
+      res.writeHead(200);
+      res.end(JSON.stringify(body));
+      return;
+    }
+    res.writeHead(405);
+    res.end(JSON.stringify({ ok: false, reason: "method" }));
+    return;
+  }
+
+  // Snapshot da rede interna — mesmos paths da nuvem, dados só no servidor local.
+  if (pathname === "/api/dk-cloud-snapshot") {
+    if (req.method === "OPTIONS") {
+      localSnapshot.handleOptions(res);
+      return;
+    }
+    if (req.method === "GET") {
+      let query = {};
+      try {
+        query = Object.fromEntries(new URL(req.url, "http://localhost").searchParams.entries());
+      } catch {
+        query = {};
+      }
+      localSnapshot.handleGet(res, query);
+      return;
+    }
+    if (req.method === "POST") {
+      readJsonBody(req, (err, body) => {
+        if (err) {
+          const code = String(err.message || "") === "payload_too_large" ? 413 : 400;
+          res.writeHead(code, { "Content-Type": "application/json; charset=utf-8" });
+          res.end(JSON.stringify({ ok: false, success: false, error: String(err.message || "invalid_request") }));
+          return;
+        }
+        localSnapshot.handlePost(req, res, body || {});
+      });
+      return;
+    }
+    res.writeHead(405, { "Content-Type": "application/json; charset=utf-8" });
+    res.end(JSON.stringify({ ok: false, error: "method_not_allowed" }));
+    return;
+  }
+
+  // Cadastros oficiais = snapshot do servidor (não nuvem). Sync file é só espelho auxiliar.
+  function snapshotKeyList(key) {
+    try {
+      const store = localSnapshot.readStore();
+      const list = store && store.payload ? store.payload[key] : null;
+      return Array.isArray(list) ? list : [];
+    } catch {
+      return [];
+    }
+  }
+  function writeSnapshotKeyList(key, list) {
+    const store = localSnapshot.readStore() || { payload: {}, updated_at: null };
+    const payload = store.payload && typeof store.payload === "object" ? { ...store.payload } : {};
+    payload[key] = Array.isArray(list) ? list : [];
+    return localSnapshot.writeStore(payload, new Date().toISOString());
+  }
+
+  function handleCadastroLista(res, req, key) {
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-DK-Portal-Token");
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    res.setHeader("Cache-Control", "no-store");
     if (req.method === "OPTIONS") {
       res.writeHead(204);
       res.end();
       return;
     }
     if (req.method === "GET") {
-      const data = readLocalClientesSync();
+      let data = snapshotKeyList(key);
+      if (key === "dk_clientes_cadastro" && (!data || !data.length)) {
+        data = readLocalClientesSync();
+      }
       res.writeHead(200);
-      res.end(JSON.stringify({ ok: true, data }));
+      res.end(JSON.stringify({ ok: true, local: true, source: "servidor_local", data }));
       return;
     }
     if (req.method === "POST") {
@@ -127,14 +407,70 @@ const server = http.createServer((req, res) => {
           return;
         }
         const list = Array.isArray(body?.data) ? body.data : [];
-        writeLocalClientesSync(list);
-        res.writeHead(200);
-        res.end(JSON.stringify({ ok: true, count: list.length }));
+        try {
+          const row = writeSnapshotKeyList(key, list);
+          if (key === "dk_clientes_cadastro") writeLocalClientesSync(list);
+          res.writeHead(200);
+          res.end(
+            JSON.stringify({
+              ok: true,
+              local: true,
+              source: "servidor_local",
+              count: list.length,
+              updated_at: row && row.updated_at ? row.updated_at : null,
+            })
+          );
+        } catch (eWrite) {
+          res.writeHead(500);
+          res.end(JSON.stringify({ ok: false, error: String(eWrite && eWrite.message ? eWrite.message : eWrite) }));
+        }
       });
       return;
     }
     res.writeHead(405);
     res.end(JSON.stringify({ ok: false, error: "method_not_allowed" }));
+  }
+
+  if (pathname === "/api/cadastro-clientes") {
+    handleCadastroLista(res, req, "dk_clientes_cadastro");
+    return;
+  }
+  if (pathname === "/api/cadastro-veiculos") {
+    handleCadastroLista(res, req, "dk_veiculos_cadastro");
+    return;
+  }
+  if (pathname === "/api/cadastro-locacoes") {
+    handleCadastroLista(res, req, "dk_locacoes_cadastro");
+    return;
+  }
+  if (pathname === "/api/cadastro-funcionarios") {
+    handleCadastroLista(res, req, "dk_funcionarios_access");
+    return;
+  }
+
+  // Auditoria Redis×Supabase não existe na rede interna — servidor local é a base.
+  if (pathname === "/api/dk-locacoes-integridade") {
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Cache-Control", "no-store");
+    if (req.method === "OPTIONS") {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+    const n = snapshotKeyList("dk_locacoes_cadastro").length;
+    res.writeHead(200);
+    res.end(
+      JSON.stringify({
+        ok: true,
+        local: true,
+        reason: "servidor_local",
+        checkedAt: new Date().toISOString(),
+        canonical: { count: n, source: "servidor_local" },
+        mirror: { available: false, reason: "rede_interna_sem_nuvem", count: n },
+        activePlateConflicts: [],
+      })
+    );
     return;
   }
 
@@ -187,7 +523,7 @@ const server = http.createServer((req, res) => {
   });
 });
 
-server.listen(PORT, "127.0.0.1", () => {
+server.listen(PORT, "0.0.0.0", () => {
   console.log("Grupo DK — servidor local");
   console.log("  http://localhost:" + PORT + "/");
   console.log("Pare com Ctrl+C");
