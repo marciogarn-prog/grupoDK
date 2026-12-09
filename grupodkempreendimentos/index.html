@@ -36,9 +36,10 @@
   <meta name="apple-mobile-web-app-title" content="Grupo DK">
   <meta name="dk-client-protocol" content="20260913">
   <link rel="apple-touch-icon" id="dk-apple-touch-icon" href="/icons/icon-grupodk-192.png">
-  <link rel="stylesheet" href="styles.css?v=20261112bcmenu1">
+  <link rel="stylesheet" href="styles.css?v=20261209instalador1">
   <link rel="stylesheet" href="portal-miel.css?v=20260820check-n2">
   <link rel="icon" id="dk-icon" href="/icons/icon-grupodk-192.png" type="image/png">
+  <script src="dk-modo-local.js?v=20261209local1"></script>
   <script src="dk-app-scope.js?v=20261023mobhero"></script>
   <script src="dk-deploy-channel.js?v=20260829sem-demo"></script>
   <script src="dk-oficial-cadastro-guard.js?v=20261110cli0435"></script>
@@ -99,6 +100,7 @@
       <a class="site-publico__marca" href="/" data-site-go="login" aria-label="Entrar no sistema">
         <img src="/images/dk-grupo-empreendimentos.png?v=20261022degrade" alt="Grupo DK Empreendimentos" width="2482" height="1218" decoding="async">
       </a>
+      <a class="site-publico__instalador" href="/instaladores/DK-Sistema-Rede-Local-Setup.exe" download="DK-Sistema-Rede-Local-Setup.exe" title="Instalar o sistema para usar na rede interna da DK (servidor local)">Instalar sistema (rede interna)</a>
       <nav class="site-publico__nav" aria-label="Site">
         <button type="button" data-site-detalhe="como-funciona">Como funciona</button>
         <button type="button" data-site-detalhe="motos">Motos</button>
@@ -113,6 +115,7 @@
         <span class="site-publico__menu-barras" aria-hidden="true"></span>
       </button>
       <div id="siteMenuMobile" class="site-publico__menu-painel" aria-hidden="true">
+        <a class="site-publico__instalador site-publico__instalador--menu" href="/instaladores/DK-Sistema-Rede-Local-Setup.exe" download="DK-Sistema-Rede-Local-Setup.exe">Instalar sistema (rede interna)</a>
         <button type="button" data-site-detalhe="como-funciona">Como funciona</button>
         <button type="button" data-site-detalhe="motos">Motos</button>
         <button type="button" class="site-publico__carros">Carros</button>
@@ -1389,6 +1392,7 @@
               <button type="button" class="btn-primary btn-secondary-outline" id="operacaoVeiculoLimparBtn">Limpar</button>
               <button type="button" class="btn-primary btn-secondary-outline" id="operacaoVeiculoVoltarBtn">Voltar</button>
               <button type="button" class="btn-primary btn-secondary-outline" id="operacaoVeiculoGerarRelatorioBtn">Gerar relatório</button>
+              <button type="button" class="btn-primary btn-secondary-outline" id="operacaoVeiculoGerarRelatorioGeralBtn">Gerar relatório geral</button>
             </div>
               </form>
               <p id="operacaoVeiculoCadastroDetectMsg" class="portal-feedback portal-feedback--cadastro-detect" role="status" aria-live="polite"></p>
@@ -2810,6 +2814,50 @@
             </div>
             <div id="operacaoLancMultaPesquisaLista" class="portal-cliente-prefix-list portal-cliente-prefix-list--grid hidden" role="listbox" aria-label="Sugestões de contrato" hidden></div>
           </section>
+          <div id="operacaoLancMultaPreBusca" class="portal-manut-cliente-prebusca" aria-label="Atividades e relatórios de multa">
+            <section id="operacaoLancMultaDiaLog" class="portal-lanc-dia-log" aria-labelledby="operacaoLancMultaDiaLogTitulo">
+              <h4 id="operacaoLancMultaDiaLogTitulo" class="portal-lanc-aluguel-section__title">ATIVIDADES DO DIA</h4>
+              <p class="subtext portal-lanc-dia-log__hint">Lançamentos de multa registados hoje (despesa ou pagamento): quem executou, horário, cliente, placa e valores. O último fica em cima.</p>
+              <div class="fin-table-wrap portal-lanc-dia-log__table-wrap">
+                <table class="fin-table portal-lanc-hist portal-lanc-dia-log__table" id="operacaoLancMultaDiaLogTable">
+                  <thead>
+                    <tr>
+                      <th>EXECUTOR</th>
+                      <th>HORA</th>
+                      <th>CLIENTE</th>
+                      <th>PLACA</th>
+                      <th>TIPO</th>
+                      <th>VALOR</th>
+                      <th>PROTOCOLO</th>
+                    </tr>
+                  </thead>
+                  <tbody id="operacaoLancMultaDiaLogBody">
+                    <tr><td colspan="7" class="subtext">Nenhuma atividade de multa registada hoje.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+            <section id="operacaoLancMultaRelPeriodo" class="portal-relatorio-pagamentos-periodo" aria-labelledby="operacaoLancMultaRelPeriodoTitulo">
+              <p id="operacaoLancMultaRelPeriodoTitulo" class="portal-relatorio-pagamentos-periodo__title">Relatório de multa por período</p>
+              <p class="subtext portal-relatorio-pagamentos-periodo__hint">
+                Escolha a <strong>data de início</strong> e a <strong>data fim</strong>. O relatório lista despesas e pagamentos de multa cuja data do lançamento está no período (inclusive).
+              </p>
+              <div class="operacao-inline-form__grid portal-relatorio-pagamentos-periodo__grid">
+                <label class="portal-field">
+                  <span>Data início</span>
+                  <input type="text" id="operacaoLancMultaRelInicio" data-dk-cal="intervalo" inputmode="numeric" maxlength="10" autocomplete="off" placeholder="DD/MM/AAAA" aria-label="Data início do relatório de multa">
+                </label>
+                <label class="portal-field">
+                  <span>Data fim</span>
+                  <input type="text" id="operacaoLancMultaRelFim" data-dk-cal="intervalo" inputmode="numeric" maxlength="10" autocomplete="off" placeholder="DD/MM/AAAA" aria-label="Data fim do relatório de multa">
+                </label>
+              </div>
+              <div class="portal-relatorio-pagamentos-periodo__actions">
+                <button type="button" class="btn-primary" id="operacaoLancMultaRelGerarBtn">Gerar relatório</button>
+              </div>
+              <p id="operacaoLancMultaRelMsg" class="portal-feedback" role="status" aria-live="polite"></p>
+            </section>
+          </div>
           <div id="operacaoLancMultaPaneAvulso" class="operacao-lanc-aluguel-pane hidden" role="region" aria-label="Lançamento de multa" hidden>
             <div id="operacaoLancMultaWorkspace" class="portal-lanc-avulso-workspace">
               <div class="portal-lanc-avulso-workspace__forms">
@@ -2923,6 +2971,50 @@
             </div>
             <div id="operacaoManutClientePesquisaLista" class="portal-cliente-prefix-list portal-cliente-prefix-list--grid hidden" role="listbox" aria-label="Sugestões de contrato" hidden></div>
           </section>
+          <div id="operacaoManutClientePreBusca" class="portal-manut-cliente-prebusca" aria-label="Atividades e relatórios de manutenção">
+            <section id="operacaoManutClienteDiaLog" class="portal-lanc-dia-log" aria-labelledby="operacaoManutClienteDiaLogTitulo">
+              <h4 id="operacaoManutClienteDiaLogTitulo" class="portal-lanc-aluguel-section__title">ATIVIDADES DO DIA</h4>
+              <p class="subtext portal-lanc-dia-log__hint">Lançamentos de manutenção registados hoje (despesa ou pagamento): quem executou, horário, cliente, placa e valores. O último fica em cima.</p>
+              <div class="fin-table-wrap portal-lanc-dia-log__table-wrap">
+                <table class="fin-table portal-lanc-hist portal-lanc-dia-log__table" id="operacaoManutClienteDiaLogTable">
+                  <thead>
+                    <tr>
+                      <th>EXECUTOR</th>
+                      <th>HORA</th>
+                      <th>CLIENTE</th>
+                      <th>PLACA</th>
+                      <th>TIPO</th>
+                      <th>VALOR</th>
+                      <th>PROTOCOLO</th>
+                    </tr>
+                  </thead>
+                  <tbody id="operacaoManutClienteDiaLogBody">
+                    <tr><td colspan="7" class="subtext">Nenhuma atividade de manutenção registada hoje.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+            <section id="operacaoManutClienteRelPeriodo" class="portal-relatorio-pagamentos-periodo" aria-labelledby="operacaoManutClienteRelPeriodoTitulo">
+              <p id="operacaoManutClienteRelPeriodoTitulo" class="portal-relatorio-pagamentos-periodo__title">Relatório de manutenção por período</p>
+              <p class="subtext portal-relatorio-pagamentos-periodo__hint">
+                Escolha a <strong>data de início</strong> e a <strong>data fim</strong>. O relatório lista despesas e pagamentos de manutenção cuja data do lançamento está no período (inclusive).
+              </p>
+              <div class="operacao-inline-form__grid portal-relatorio-pagamentos-periodo__grid">
+                <label class="portal-field">
+                  <span>Data início</span>
+                  <input type="text" id="operacaoManutClienteRelInicio" data-dk-cal="intervalo" inputmode="numeric" maxlength="10" autocomplete="off" placeholder="DD/MM/AAAA" aria-label="Data início do relatório de manutenção">
+                </label>
+                <label class="portal-field">
+                  <span>Data fim</span>
+                  <input type="text" id="operacaoManutClienteRelFim" data-dk-cal="intervalo" inputmode="numeric" maxlength="10" autocomplete="off" placeholder="DD/MM/AAAA" aria-label="Data fim do relatório de manutenção">
+                </label>
+              </div>
+              <div class="portal-relatorio-pagamentos-periodo__actions">
+                <button type="button" class="btn-primary" id="operacaoManutClienteRelGerarBtn">Gerar relatório</button>
+              </div>
+              <p id="operacaoManutClienteRelMsg" class="portal-feedback" role="status" aria-live="polite"></p>
+            </section>
+          </div>
           <div id="operacaoManutClientePaneAvulso" class="operacao-lanc-aluguel-pane hidden" role="region" aria-label="Lançamento de manutenção" hidden>
             <div id="operacaoManutClienteWorkspace" class="portal-lanc-avulso-workspace">
               <div class="portal-lanc-avulso-workspace__forms">
@@ -6461,7 +6553,7 @@
   <script type="module" src="supabase-init.js?v=5"></script>
   <script src="dk-lancamento-protocolo.js?v=20261021sync-pag" defer></script>
   <script src="dk-portal-api-auth.js?v=20261109sessaoAtiva"></script>
-  <script src="app.js?v=20261111vmmeta1" defer></script>
+  <script src="app.js?v=20261116relgeral1" defer></script>
   <script src="cliente-notificacoes.js?v=20260904avisos-fix" defer></script>
   <script src="portal-cliente-geo-mapa.js?v=20261007area" defer></script>
   <script src="portal-cliente-codigo-admin.js?v=20260904hierarquia" defer></script>
@@ -6476,9 +6568,9 @@
   <script src="dk-bg-read.js?v=20261028bg2" defer></script>
   <script src="portal-pagamento-store.js?v=20261103fase7" defer></script>
   <script src="dk-aluguel-ciclo-v2.js?v=20261111mtdesc0" defer></script>
-  <script src="portal-locadora-ui.js?v=20261111vmmeta1" defer></script>
-  <script src="portal-manutencao-cliente.js?v=20261111ciclo" defer></script>
-  <script src="portal-lancamento-multa.js?v=20261111ciclo" defer></script>
+  <script src="portal-locadora-ui.js?v=20261116relgeral1" defer></script>
+  <script src="portal-manutencao-cliente.js?v=20261112manutdia1" defer></script>
+  <script src="portal-lancamento-multa.js?v=20261112multadia1" defer></script>
   <script src="portal-dk-sync.js?v=20261104rtA1" defer></script>
   <script src="portal-log-ui.js?v=20261104ws13" defer></script>
   <script src="portal-financeiro.js?v=20260908desp-red" defer></script>
@@ -6532,7 +6624,7 @@
   <script src="portal-comprovantes-cliente.js?v=20260907plat-and" defer></script>
   <script src="portal-pacotes.js?v=20261110vm10" defer></script>
   <script src="portal-maquina-virtual.js?v=20261112bcmenu1" defer></script>
-  <script src="portal-supabase-sync.js?v=20261110vm10" defer></script>
+  <script src="portal-supabase-sync.js?v=20261209local1" defer></script>
   <script src="portal-locacao-pg.js?v=20261111pagpg1" defer></script>
   <script src="dk-offline-operacao.js?v=20260829offline-op" defer></script>
 </body>

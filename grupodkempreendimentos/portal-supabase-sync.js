@@ -6,6 +6,10 @@
  * O browser não fala com o Supabase. Se o Redis falhar, o GET tenta o porteiro.
  */
 (function portalSupabaseSync() {
+  if (window.DK_MODO_LOCAL === true) {
+    console.info("[DK] Modo rede interna: sync com nuvem desligado neste PC (só o servidor sincroniza).");
+    return;
+  }
   const REDUNDANT_SNAPSHOT_API = "dk-cloud-snapshot";
 
   function dkClientesPgAtiva() {

@@ -3781,6 +3781,21 @@ body.portal-body--admin-ceo {
   background: rgba(200, 230, 201, 0.1);
 }
 
+.portal-relatorio-veiculos-geral thead th {
+  background: #1f4e79;
+  color: #fff;
+}
+
+.portal-relatorio-veiculos-geral tr.portal-rel-veic-geral-par td {
+  background: #ddebf7;
+  color: #111;
+}
+
+.portal-relatorio-veiculos-geral tr.portal-rel-veic-geral-impar td {
+  background: #fff;
+  color: #111;
+}
+
 .portal-relatorio-veiculos-vazio {
   margin: 0.25rem 0 0.5rem;
   color: var(--text-muted, #999);
@@ -15111,6 +15126,17 @@ body.dk-offline-blocked .dk-offline-block-overlay {
   font-weight: 800;
 }
 
+.portal-manut-cliente-prebusca {
+  margin-top: 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.35rem;
+}
+
+.portal-manut-cliente-prebusca .portal-relatorio-pagamentos-periodo {
+  margin-top: 0;
+}
+
 /* ——— Escolha Windows / Android no login (não mexe na sessão Windows) ——— */
 .portal-plataforma-pick__quem {
   margin: 0.35rem 0 0.75rem;
@@ -16285,7 +16311,7 @@ body.portal-plataforma-android #btn-dk-cloud-pull {
   top: 0;
   z-index: 6;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 0.75rem 1.25rem;
   padding: 6px clamp(1.25rem, 2.4vw, 2.15rem) 6px clamp(2.6rem, 4.5vw, 4.75rem);
@@ -16298,6 +16324,31 @@ body.portal-plataforma-android #btn-dk-cloud-pull {
     #000 100%
   );
   color: #f5f5f5;
+}
+
+.site-publico__instalador {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  max-width: 12.5rem;
+  padding: 0.42rem 0.75rem;
+  border: 1px solid rgba(34, 197, 94, 0.55);
+  border-radius: 999px;
+  background: rgba(22, 163, 74, 0.18);
+  color: #bbf7d0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+  text-decoration: none;
+  white-space: normal;
+}
+
+.site-publico__instalador:hover,
+.site-publico__instalador:focus-visible {
+  background: rgba(22, 163, 74, 0.32);
+  color: #ecfdf5;
+  outline: none;
 }
 
 .site-publico__marca {
@@ -17398,6 +17449,12 @@ body.portal-plataforma-android #btn-dk-cloud-pull {
   .site-publico__topo {
     grid-template-columns: 1fr auto;
     padding-left: 1.25rem;
+  }
+
+  .site-publico__instalador:not(.site-publico__instalador--menu) {
+    grid-column: 1 / -1;
+    justify-self: start;
+    max-width: none;
   }
 
   .site-publico__nav {
