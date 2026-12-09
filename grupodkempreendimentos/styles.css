@@ -4867,10 +4867,6 @@ body.portal-body--admin-ceo {
   color: var(--muted);
 }
 
-.dk-backup-last-info__title--sub {
-  margin-top: 0.75rem;
-}
-
 .dk-backup-last-info__text {
   margin: 0;
   font-size: 0.88rem;
@@ -9715,34 +9711,6 @@ table.validados-app .lnk-comprovante {
   background: rgba(220, 38, 38, 0.08);
 }
 
-.dk-geo-lista-item.is-selected {
-  border-color: var(--accent, #dc2626);
-  background: rgba(220, 38, 38, 0.14);
-}
-
-.dk-veiculo-geo-side {
-  max-height: min(78vh, 820px);
-}
-
-.dk-veiculo-geo-form {
-  display: grid;
-  gap: 0.45rem;
-  margin: 0.5rem 0 0.85rem;
-}
-
-.dk-veiculo-geo-cmds {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-  margin: 0.4rem 0 0.75rem;
-}
-
-.dk-veiculo-geo-log {
-  white-space: pre-wrap;
-  word-break: break-word;
-  min-height: 2.5rem;
-}
-
 .dk-geo-lista-item__dot {
   width: 10px;
   height: 10px;
@@ -10174,9 +10142,9 @@ body.portal-body--ceo-barra-permanente #portalAdminBannerLabel {
   top: calc(100% + 0.25rem);
   left: 0;
   z-index: 10050;
-  min-width: 16rem;
-  max-width: min(28rem, 92vw);
-  max-height: min(18rem, 55vh);
+  min-width: 18rem;
+  max-width: min(32rem, 94vw);
+  max-height: min(28rem, 70vh);
   overflow: auto;
   margin: 0;
   padding: 0.25rem;
@@ -10217,12 +10185,70 @@ body.portal-body--ceo-barra-permanente #portalAdminBannerLabel {
   background: #0f766e;
 }
 
+.portal-admin-acessar-vm__item-title {
+  display: block;
+}
+
 .portal-admin-acessar-vm__item-meta {
   display: block;
   margin-top: 0.1rem;
   font-size: 0.62rem;
   font-weight: 500;
   opacity: 0.85;
+}
+
+.portal-admin-acessar-vm__bc {
+  display: block;
+  margin-top: 0.28rem;
+  padding: 0.28rem 0.35rem;
+  border-radius: 4px;
+  border-left: 3px solid #64748b;
+  background: rgba(15, 23, 42, 0.45);
+  font-size: 0.6rem;
+  font-weight: 500;
+  line-height: 1.35;
+  opacity: 0.95;
+}
+
+.portal-admin-acessar-vm__bc-line {
+  display: block;
+}
+
+.portal-admin-acessar-vm__bc code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.58rem;
+  letter-spacing: 0.02em;
+}
+
+.portal-admin-acessar-vm__bc.sit-atualizada {
+  border-left-color: #34d399;
+  color: #bbf7d0;
+}
+
+.portal-admin-acessar-vm__bc.sit-atrasada {
+  border-left-color: #fbbf24;
+  color: #fde68a;
+}
+
+.portal-admin-acessar-vm__bc.sit-sincronizando {
+  border-left-color: #38bdf8;
+  color: #bae6fd;
+}
+
+.portal-admin-acessar-vm__bc.sit-erro {
+  border-left-color: #f87171;
+  color: #fecaca;
+}
+
+.portal-admin-acessar-vm__bc.sit-nao_sincronizada,
+.portal-admin-acessar-vm__bc.sit-nao_configurada {
+  border-left-color: #94a3b8;
+  color: #cbd5e1;
+}
+
+.portal-admin-acessar-vm__bc.sit-nao_verificavel {
+  border-left-color: #fb7185;
+  color: #fecdd3;
 }
 
 .portal-admin-acessar-vm__vazio,
@@ -13820,24 +13846,6 @@ body.portal-body--equipa-sessao:not(.portal-body--admin-logado) #view-unit .port
   padding: 0.7rem 1.35rem;
 }
 
-#view-financeiro-ceo .fin-ceo-desp-form .operacao-inline-form__actions .fin-ceo-desp-pagar-atraso {
-  background: #7f1d1d;
-  border-color: #991b1b;
-  color: #fff;
-  letter-spacing: 0.02em;
-  white-space: nowrap;
-}
-
-#view-financeiro-ceo .fin-ceo-desp-form .operacao-inline-form__actions .fin-ceo-desp-pagar-atraso:hover:not(:disabled) {
-  background: #991b1b;
-  border-color: #b91c1c;
-}
-
-#view-financeiro-ceo .fin-ceo-desp-form .operacao-inline-form__actions .fin-ceo-desp-pagar-atraso:disabled {
-  opacity: 0.65;
-  cursor: not-allowed;
-}
-
 .fin-ceo-rel-cabeca {
   display: flex;
   justify-content: space-between;
@@ -14402,75 +14410,14 @@ body.dk-offline-blocked .dk-offline-block-overlay {
   gap: 0.55rem;
   padding-bottom: 0.15rem;
 }
-.portal-rotatividade__receitas-topo {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: stretch;
-  gap: 0.65rem;
-  margin-left: auto;
-  max-width: min(100%, 42rem);
-}
-.portal-rotatividade-receita-real {
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-start;
-  min-width: 14rem;
-  flex: 1 1 16rem;
-  max-width: 22rem;
-  padding: 0.55rem 0.85rem;
-  border-radius: 8px;
-  border: 1px solid rgba(74, 222, 128, 0.55);
-  background: linear-gradient(135deg, rgba(20, 83, 45, 0.5), rgba(15, 23, 42, 0.8));
-  box-shadow: inset 0 0 0 1px rgba(134, 239, 172, 0.12);
-}
-.portal-rotatividade-receita-real__lab {
-  font-size: 0.7rem;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-  color: #86efac;
-  margin-bottom: 0.25rem;
-}
-.portal-rotatividade-receita-real__lista {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-  margin: 0 0 0.35rem;
-  max-height: 9.5rem;
-  overflow: auto;
-}
-.portal-rotatividade-receita-real__semana {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 0.25rem 0.55rem;
-  font-size: 0.74rem;
-  color: #d1fae5;
-  line-height: 1.25;
-}
-.portal-rotatividade-receita-real__semana span:last-child {
-  font-variant-numeric: tabular-nums;
-  font-weight: 650;
-  color: #bbf7d0;
-}
-.portal-rotatividade-receita-real__semana--quebrada span:first-child {
-  color: #fde68a;
-}
-.portal-rotatividade-receita-real strong {
-  font-size: 1.05rem;
-  line-height: 1.2;
-  color: #bbf7d0;
-}
-.portal-rotatividade-receita-real__meta {
-  margin-top: 0.15rem;
-  font-size: 0.7rem;
-  color: #94a3b8;
-}
 .portal-rotatividade-receita-atual {
   display: flex;
   flex-direction: column;
   justify-content: center;
   min-width: 14rem;
-  flex: 1 1 16rem;
-  max-width: 22rem;
+  flex: 0 1 18rem;
+  max-width: 26rem;
+  margin-left: auto;
   padding: 0.55rem 0.85rem;
   border-radius: 8px;
   border: 1px solid rgba(96, 165, 250, 0.55);
@@ -16364,7 +16311,7 @@ body.portal-plataforma-android #btn-dk-cloud-pull {
   top: 0;
   z-index: 6;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 0.75rem 1.25rem;
   padding: 6px clamp(1.25rem, 2.4vw, 2.15rem) 6px clamp(2.6rem, 4.5vw, 4.75rem);
@@ -16377,6 +16324,31 @@ body.portal-plataforma-android #btn-dk-cloud-pull {
     #000 100%
   );
   color: #f5f5f5;
+}
+
+.site-publico__instalador {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  max-width: 12.5rem;
+  padding: 0.42rem 0.75rem;
+  border: 1px solid rgba(34, 197, 94, 0.55);
+  border-radius: 999px;
+  background: rgba(22, 163, 74, 0.18);
+  color: #bbf7d0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+  text-decoration: none;
+  white-space: normal;
+}
+
+.site-publico__instalador:hover,
+.site-publico__instalador:focus-visible {
+  background: rgba(22, 163, 74, 0.32);
+  color: #ecfdf5;
+  outline: none;
 }
 
 .site-publico__marca {
@@ -17477,6 +17449,12 @@ body.portal-plataforma-android #btn-dk-cloud-pull {
   .site-publico__topo {
     grid-template-columns: 1fr auto;
     padding-left: 1.25rem;
+  }
+
+  .site-publico__instalador:not(.site-publico__instalador--menu) {
+    grid-column: 1 / -1;
+    justify-self: start;
+    max-width: none;
   }
 
   .site-publico__nav {
