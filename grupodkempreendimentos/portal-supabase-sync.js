@@ -205,6 +205,7 @@
       }
       applyRedeInternaUi();
       void refreshRedeInternaStatus();
+      bootHydrateRedeInternaSeVazio();
       dkLoopTrace("rede interna activa", { servidor: window.DK_SERVIDOR_LOCAL || "" });
       return;
     }
@@ -3448,7 +3449,53 @@
     };
   }
 
-  /** Rede interna: grava só cadastros operacionais (~2MB), nunca o snapshot inteiro (~7MB → estoura localStorage). */
+  function lerListaLocalCadastro(key) {
+    try {
+      if (typeof loadCadastro === "function") {
+        const arr = loadCadastro(key);
+        if (Array.isArray(arr)) return arr;
+      }
+    } catch {
+      /* ignore */
+    }
+    try {
+      const raw = localStorage.getItem(key);
+      const arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr : [];
+    } catch {
+      return [];
+    }
+  }
+
+  async function lerMetaServidorLocal() {
+    try {
+      const metaRes = await fetchWithCloudTimeout(
+        `/api/dk-cloud-snapshot?meta=1&nocache=${Date.now()}`,
+        { method: "GET", headers: dkCloudGetHeaders(), cache: "no-store" },
+        15000
+      );
+      const meta = await metaRes.json().catch(() => ({}));
+      if (!metaRes.ok) return null;
+      const rev = String(meta.updated_at || meta.revision || "").trim();
+      if (rev) {
+        cloudBaseRevision = rev;
+        try {
+          window.__DK_CLOUD_REVISION = rev;
+        } catch {
+          /* ignore */
+        }
+        noteCloudPullAppliedTimestamp(rev);
+      }
+      return { ...meta, revision: rev || null };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Rede interna — DOWNLOAD: banco operacional do servidor → este PC.
+   * Só cadastros (~2MB). Nunca o snapshot inteiro (~7MB → estoura localStorage).
+   */
   async function hydrateCadastrosRedeInterna(opts) {
     const headers = dkCloudGetHeaders();
     const timeoutMs = 90000;
@@ -3499,27 +3546,9 @@
       } catch (eFunc) {
         console.warn("[DK rede interna] funcionarios", eFunc);
       }
-      try {
-        const metaRes = await fetchWithCloudTimeout(
-          `/api/dk-cloud-snapshot?meta=1&nocache=${Date.now()}`,
-          { method: "GET", headers, cache: "no-store" },
-          15000
-        );
-        const meta = await metaRes.json().catch(() => ({}));
-        if (metaRes.ok) {
-          noteCloudPullAppliedTimestamp(meta.updated_at || meta.revision);
-          if (meta.updated_at || meta.revision) {
-            cloudBaseRevision = String(meta.revision || meta.updated_at);
-            try {
-              window.__DK_CLOUD_REVISION = cloudBaseRevision;
-            } catch {
-              /* ignore */
-            }
-          }
-        }
-      } catch {
-        /* ignore */
-      }
+      const meta = await lerMetaServidorLocal();
+      const revision = meta && meta.revision ? String(meta.revision) : "";
+      if (revision) gravarRevisaoPagamentosLocal(revision);
       try {
         window.dispatchEvent(new CustomEvent("dk-locacoes-synced"));
         window.dispatchEvent(new CustomEvent("dk-cloud-snapshot-applied"));
@@ -3544,12 +3573,115 @@
         veiculos,
         locacoes,
         funcionarios,
+        revision,
         force: Boolean(opts && opts.force),
       };
     } catch (e) {
       console.warn("[DK rede interna] hydrate", e);
       return { ok: false, error: e, source: "servidor_local" };
     }
+  }
+
+  /**
+   * Rede interna — UPLOAD: banco deste PC → servidor (salvar cadastro).
+   * Depois o sync horário do almoxarifado espelha a nuvem.
+   */
+  async function pushCadastrosRedeInterna(opts) {
+    const headers = {
+      "Content-Type": "application/json",
+      ...dkCloudFetchHeaders(),
+    };
+    const timeoutMs = 90000;
+    const postLista = async (apiFile, key) => {
+      const list = lerListaLocalCadastro(key);
+      const res = await fetchWithCloudTimeout(
+        `/api/${apiFile}?nocache=${Date.now()}`,
+        { method: "POST", headers, body: JSON.stringify({ data: list }), cache: "no-store" },
+        timeoutMs
+      );
+      const data = await res.json().catch(() => ({}));
+      return {
+        ok: Boolean(res.ok && data && data.ok !== false),
+        n: list.length,
+        apiFile,
+        updated_at: data && data.updated_at ? String(data.updated_at) : "",
+      };
+    };
+    try {
+      const rCli = await postLista("cadastro-clientes", "dk_clientes_cadastro");
+      const rVei = await postLista("cadastro-veiculos", "dk_veiculos_cadastro");
+      const rLoc = await postLista("cadastro-locacoes", "dk_locacoes_cadastro");
+      let rFun = { ok: true, n: 0, apiFile: "cadastro-funcionarios" };
+      try {
+        const funcs = (() => {
+          try {
+            const raw = localStorage.getItem("dk_funcionarios_access");
+            const arr = raw ? JSON.parse(raw) : [];
+            return Array.isArray(arr) ? arr : [];
+          } catch {
+            return [];
+          }
+        })();
+        if (funcs.length) {
+          const res = await fetchWithCloudTimeout(
+            `/api/cadastro-funcionarios?nocache=${Date.now()}`,
+            { method: "POST", headers, body: JSON.stringify({ data: funcs }), cache: "no-store" },
+            timeoutMs
+          );
+          const data = await res.json().catch(() => ({}));
+          rFun = {
+            ok: Boolean(res.ok && data && data.ok !== false),
+            n: funcs.length,
+            apiFile: "cadastro-funcionarios",
+          };
+        }
+      } catch (eFun) {
+        console.warn("[DK rede interna] push funcionarios", eFun);
+        rFun = { ok: false, n: 0, apiFile: "cadastro-funcionarios" };
+      }
+      const meta = await lerMetaServidorLocal();
+      const revision = meta && meta.revision ? String(meta.revision) : "";
+      if (revision) {
+        gravarRevisaoPagamentosLocal(revision);
+        noteCloudPushTimestamp(revision);
+      }
+      const ok = rCli.ok && rVei.ok && rLoc.ok;
+      if (ok) {
+        setMsg(
+          `Guardado no servidor · ${rVei.n} veículos · ${rCli.n} clientes · ${rLoc.n} locações.`,
+          "ok"
+        );
+      } else {
+        setMsg("Falha ao guardar no servidor local. Verifique a rede DK.", null);
+      }
+      return {
+        ok,
+        success: ok,
+        source: "servidor_local",
+        revision,
+        clientes: rCli.n,
+        veiculos: rVei.n,
+        locacoes: rLoc.n,
+        funcionarios: rFun.n,
+        force: Boolean(opts && opts.force),
+        redisOk: ok,
+        supaOk: ok,
+      };
+    } catch (e) {
+      console.warn("[DK rede interna] push", e);
+      setMsg("Falha ao guardar no servidor local.", null);
+      return { ok: false, success: false, error: e, source: "servidor_local" };
+    }
+  }
+
+  function bootHydrateRedeInternaSeVazio() {
+    if (!(DK_SYNC_LOCAL_SERVER || window.DK_MODO_LOCAL === true)) return;
+    const vei = lerListaLocalCadastro("dk_veiculos_cadastro").length;
+    const cli = lerListaLocalCadastro("dk_clientes_cadastro").length;
+    if (vei > 0 && cli > 0) return;
+    void hydrateCadastrosRedeInterna({ force: true }).catch((e) =>
+      console.warn("[DK rede interna] boot hydrate", e)
+    );
   }
 
   function mergeRemoteSnapshotsBeforePush(supa, redis) {
@@ -5947,6 +6079,10 @@
     if (!(opts && opts.manual)) {
       return { ok: true, skipped: true, reason: "manual_only" };
     }
+    /* Rede interna: salvar no APP = upload ao servidor local (não à nuvem). */
+    if (DK_SYNC_LOCAL_SERVER || window.DK_MODO_LOCAL === true) {
+      return pushCadastrosRedeInterna(opts);
+    }
     if (cloudSyncIsHalted()) return { ok: false, skipped: true, reason: "cloud_halted" };
     if (!hasUsableCloudToken()) {
       markCloudLocalOnly();
@@ -6003,6 +6139,8 @@
 
   try {
     window.__DK_pushCloudSnapshotNow = pushCloudSnapshotNow;
+    window.__DK_hydrateCadastrosRedeInterna = hydrateCadastrosRedeInterna;
+    window.__DK_pushCadastrosRedeInterna = pushCadastrosRedeInterna;
     window.__DK_baixarPacoteDia = puxarPacoteDoDia;
     window.__DK_enviarFicheiro = enviarFicheiroDireto;
     window.__DK_baixarFicheiro = async (chave, id) => {
@@ -6277,7 +6415,7 @@
           8000
         );
         const data = await res.json().catch(() => ({}));
-        if (!res.ok || data?.success !== true) continue;
+        if (!res.ok || (data?.success !== true && data?.ok !== true)) continue;
         const rev = String(data.revision || data.updated_at || "").trim();
         if (rev) {
           try {
@@ -6302,6 +6440,20 @@
    * baixa o cadastro inteiro e une os pagamentos pela alteração mais recente.
    */
   async function pullFromCloudOnScreenChangeCore() {
+    /* Rede interna: mudar de tela = download do servidor → APP. */
+    if (DK_SYNC_LOCAL_SERVER || window.DK_MODO_LOCAL === true) {
+      if (dkBgLeituraInterativa()) return { ok: true, skipped: true, reason: "leitura_interativa" };
+      const revNuvem = await lerRevisaoSyncNuvem();
+      const revLocal = lerRevisaoPagamentosLocal();
+      if (revNuvem && revLocal && revNuvem === revLocal) {
+        const vei = lerListaLocalCadastro("dk_veiculos_cadastro").length;
+        if (vei > 0) return { ok: true, unchanged: true, revision: revNuvem, mesmaRevisao: true };
+      }
+      const snap = await hydrateCadastrosRedeInterna({ force: true });
+      const aplicada = String((snap && snap.revision) || revNuvem || "").trim();
+      if (snap && snap.ok !== false && aplicada) gravarRevisaoPagamentosLocal(aplicada);
+      return snap;
+    }
     presencaAoSincronizarNuvem();
     const gate = await Promise.race([
       awaitAutoCloudPushConfirmed(),

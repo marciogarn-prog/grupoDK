@@ -26418,9 +26418,11 @@
         } else {
           portalPushCloudSnapshotAfterPersist();
           if (msg) {
+            const destino =
+              window.DK_MODO_LOCAL === true ? "o servidor" : "a nuvem";
             msg.textContent = existenteVeiculo
-              ? "Veículo atualizado. Enviando para a nuvem."
-              : "Veículo cadastrado. Enviando para a nuvem.";
+              ? `Veículo atualizado. Enviando para ${destino}.`
+              : `Veículo cadastrado. Enviando para ${destino}.`;
           }
         }
         portalApplyAmbienteVisualForm("Veiculo", novo);
@@ -35410,6 +35412,12 @@
 
     async function dkPortalPushCadastroSnapshotNow() {
       if (dkPortalCadastroSyncSuppressPush || window.__DK_suppressPortalCadastroPush === true) return;
+      const modoLocal = window.DK_MODO_LOCAL === true;
+      /* Rede interna: um único upload (clientes+veículos+locações+funcs) para o servidor. */
+      if (modoLocal && typeof window.__DK_pushCloudSnapshotNow === "function") {
+        await window.__DK_pushCloudSnapshotNow({ manual: true, force: true });
+        return;
+      }
       const clientes = loadCadastro(CAD_CLIENTES_KEY);
       const veiculos = loadCadastro(CAD_VEICULOS_KEY);
       const locacoes = loadCadastro(CAD_LOCACOES_KEY);
@@ -35437,9 +35445,10 @@
 
     function dkPortalScheduleFullCadastroSnapshotPush() {
       clearTimeout(dkPortalCadastroPushTimers[DK_PORTAL_SNAPSHOT_TIMER_KEY]);
+      const waitMs = window.DK_MODO_LOCAL === true ? 400 : 1500;
       dkPortalCadastroPushTimers[DK_PORTAL_SNAPSHOT_TIMER_KEY] = setTimeout(() => {
         dkPortalPushCadastroSnapshotNow().catch((e) => console.warn("[DK portal] push snapshot", e));
-      }, 1500);
+      }, waitMs);
     }
 
     const origSave = saveCadastro;
@@ -35447,12 +35456,33 @@
       typeof saveFuncionariosAccess === "function" ? saveFuncionariosAccess : null;
     window.saveCadastro = function dkPortalSaveCadastroWrapped(key, list, opts) {
       origSave(key, list, opts);
-      if (!Array.isArray(list) || dkPortalCadastroSyncSuppressPush || window.__DK_suppressPortalCadastroPush === true) return;
-      void key;
+      if (!Array.isArray(list) || dkPortalCadastroSyncSuppressPush || window.__DK_suppressPortalCadastroPush === true) {
+        return;
+      }
+      /* Rede interna: qualquer guardar de cadastro agenda upload ao servidor. */
+      if (window.DK_MODO_LOCAL === true) {
+        const k = String(key || "");
+        if (
+          k === CAD_CLIENTES_KEY ||
+          k === PORTAL_CLIENTES_KEY ||
+          k === CAD_VEICULOS_KEY ||
+          k === PORTAL_VEICULOS_KEY ||
+          k === CAD_LOCACOES_KEY
+        ) {
+          dkPortalScheduleFullCadastroSnapshotPush();
+        }
+      }
     };
     if (origSaveFuncionarios) {
       window.saveFuncionariosAccess = function dkPortalSaveFuncionariosAccessWrapped() {
         origSaveFuncionarios();
+        if (
+          window.DK_MODO_LOCAL === true &&
+          !dkPortalCadastroSyncSuppressPush &&
+          window.__DK_suppressPortalCadastroPush !== true
+        ) {
+          dkPortalScheduleFullCadastroSnapshotPush();
+        }
       };
     }
 
