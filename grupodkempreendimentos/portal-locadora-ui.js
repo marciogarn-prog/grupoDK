@@ -5075,9 +5075,28 @@
                 : typeof window.__DK_resumeCloudSyncAfterRemoteLogin === "function"
                   ? await window.__DK_resumeCloudSyncAfterRemoteLogin()
                   : { ok: false, reason: "sem_sync" };
-            const vei = Number(sync && sync.veiculos != null ? sync.veiculos : 0);
-            const cli = Number(sync && sync.clientes != null ? sync.clientes : 0);
-            const loc = Number(sync && sync.locacoes != null ? sync.locacoes : 0);
+            const countKey = (key) => {
+              try {
+                if (typeof loadCadastro === "function") return (loadCadastro(key) || []).length;
+                const raw = localStorage.getItem(key);
+                const arr = raw ? JSON.parse(raw) : [];
+                return Array.isArray(arr) ? arr.length : 0;
+              } catch {
+                return 0;
+              }
+            };
+            const vei = Math.max(
+              Number(sync && sync.veiculos != null ? sync.veiculos : 0),
+              countKey(typeof CAD_VEICULOS_KEY !== "undefined" ? CAD_VEICULOS_KEY : "dk_veiculos_cadastro")
+            );
+            const cli = Math.max(
+              Number(sync && sync.clientes != null ? sync.clientes : 0),
+              countKey(typeof CAD_CLIENTES_KEY !== "undefined" ? CAD_CLIENTES_KEY : "dk_clientes_cadastro")
+            );
+            const loc = Math.max(
+              Number(sync && sync.locacoes != null ? sync.locacoes : 0),
+              countKey(typeof CAD_LOCACOES_KEY !== "undefined" ? CAD_LOCACOES_KEY : "dk_locacoes_cadastro")
+            );
             const temDados = sync && sync.ok !== false && vei > 0 && cli > 0;
             if (!temDados) {
               if (loginFeedback) {

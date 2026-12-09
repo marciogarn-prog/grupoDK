@@ -3513,18 +3513,24 @@
     };
     const saveList = (keys, list) => {
       if (!Array.isArray(list)) return;
+      /* Escrita direta: evita filtros/imutabilidade a zerar a frota no login. */
       const prev = window.__DK_suppressPortalCadastroPush;
       window.__DK_suppressPortalCadastroPush = true;
       try {
+        const raw = JSON.stringify(list);
         for (const k of keys) {
-          if (typeof saveCadastro === "function") {
-            saveCadastro(k, list, { allowShrink: true, bypassImmutabilidadeCadastro: true });
-          } else {
-            try {
-              localStorage.setItem(k, JSON.stringify(list));
-            } catch (e) {
-              console.warn("[DK rede interna] quota/localStorage", k, e);
+          try {
+            localStorage.setItem(k, raw);
+          } catch (e) {
+            console.warn("[DK rede interna] quota/localStorage", k, e);
+            throw e;
+          }
+          try {
+            if (typeof window.__DK_invalidateCadastroParseCache === "function") {
+              window.__DK_invalidateCadastroParseCache(k);
             }
+          } catch {
+            /* ignore */
           }
         }
       } finally {
