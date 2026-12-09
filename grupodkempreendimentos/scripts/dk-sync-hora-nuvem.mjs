@@ -91,6 +91,10 @@ function writeLocal(row) {
   return out;
 }
 
+function onlyDigits(s) {
+  return String(s || "").replace(/\D/g, "");
+}
+
 function mergePayload(a, b, preferB) {
   const out = { ...(a && typeof a === "object" ? a : {}) };
   const src = b && typeof b === "object" ? b : {};
@@ -99,6 +103,80 @@ function mergePayload(a, b, preferB) {
     if (preferB || out[k] === undefined) out[k] = v;
   }
   return out;
+}
+
+/**
+ * Fluxo pedido pelo titular:
+ * 1) Nuvem → servidor (senhas e cadastros de acesso vêm da nuvem)
+ * 2) Servidor → máquinas (intranet lê o snapshot local)
+ * Operação local recente completa o resto do payload.
+ */
+function mergeCloudThenLocal(cloudPayload, localPayload) {
+  const cloud = cloudPayload && typeof cloudPayload === "object" ? cloudPayload : {};
+  const local = localPayload && typeof localPayload === "object" ? localPayload : {};
+  // Base = nuvem; depois completa com chaves só locais / mais novas na operação
+  const out = mergePayload(cloud, local, false);
+
+  // Acesso/senha: nuvem manda (reset de senha no oficial chega ao almoxarifado)
+  if (Array.isArray(cloud.dk_funcionarios_access)) {
+    out.dk_funcionarios_access = mergeFuncionariosCloudAuth(
+      local.dk_funcionarios_access,
+      cloud.dk_funcionarios_access
+    );
+  }
+  return out;
+}
+
+function mergeFuncionariosCloudAuth(localList, cloudList) {
+  const byCpf = new Map();
+  const put = (f, preferAuthFromThis) => {
+    if (!f || typeof f !== "object") return;
+    const cpf = onlyDigits(f.cpf).slice(0, 11);
+    if (cpf.length !== 11) return;
+    const prev = byCpf.get(cpf);
+    if (!prev) {
+      byCpf.set(cpf, { ...f, cpf });
+      return;
+    }
+    const merged = { ...prev, ...f, cpf };
+    if (preferAuthFromThis) {
+      if (String(f.senha || "").trim()) merged.senha = String(f.senha).trim();
+      if (String(f.senhaHash || "").trim()) merged.senhaHash = String(f.senhaHash).trim();
+      if (Object.prototype.hasOwnProperty.call(f, "mustChangePassword")) {
+        merged.mustChangePassword = Boolean(f.mustChangePassword);
+      }
+      if (Object.prototype.hasOwnProperty.call(f, "blocked")) {
+        merged.blocked = Boolean(f.blocked);
+      }
+    } else {
+      if (!String(merged.senha || "").trim() && String(prev.senha || "").trim()) {
+        merged.senha = prev.senha;
+      }
+      if (!String(merged.senhaHash || "").trim() && String(prev.senhaHash || "").trim()) {
+        merged.senhaHash = prev.senhaHash;
+      }
+    }
+    byCpf.set(cpf, merged);
+  };
+  if (Array.isArray(localList)) localList.forEach((f) => put(f, false));
+  if (Array.isArray(cloudList)) cloudList.forEach((f) => put(f, true));
+  return Array.from(byCpf.values());
+}
+
+function forceResetFuncionarioSenha(payload, cpfAlvo, senhaNova) {
+  const list = payload && Array.isArray(payload.dk_funcionarios_access) ? payload.dk_funcionarios_access : null;
+  if (!list) return { ok: false, reason: "sem_lista" };
+  const dig = onlyDigits(cpfAlvo).slice(0, 11);
+  const idx = list.findIndex((f) => onlyDigits(f && f.cpf) === dig);
+  if (idx < 0) return { ok: false, reason: "cpf_nao_encontrado" };
+  list[idx] = {
+    ...list[idx],
+    senha: String(senhaNova),
+    senhaHash: "",
+    mustChangePassword: false,
+  };
+  payload.dk_funcionarios_access = list;
+  return { ok: true, nome: String(list[idx].nome || "") };
 }
 
 function newerIso(a, b) {
@@ -296,30 +374,49 @@ async function main() {
   if (!local && cloud) {
     mergedPayload = cloud.payload;
     mergedAt = cloud.updated_at || mergedAt;
-    log("merge: só nuvem → local");
+    log("passo1: nuvem → servidor (local vazio)");
   } else if (local && !cloud) {
     mergedPayload = local.payload;
     mergedAt = local.updated_at || mergedAt;
-    log("merge: só local → nuvem");
+    log("passo1: sem nuvem — mantém servidor; depois tenta publicar");
   } else if (local && cloud) {
-    const localNewer = newerIso(local.updated_at, cloud.updated_at);
-    if (localNewer) {
-      mergedPayload = mergePayload(cloud.payload, local.payload, true);
-      mergedAt = local.updated_at || mergedAt;
-      log("merge: local mais novo (prevalece) + completa com nuvem");
-    } else {
-      mergedPayload = mergePayload(local.payload, cloud.payload, true);
-      mergedAt = cloud.updated_at || mergedAt;
-      log("merge: nuvem mais nova (prevalece) + completa com local");
-    }
+    // Sempre: nuvem primeiro (senhas/acessos); operação local completa o resto
+    mergedPayload = mergeCloudThenLocal(cloud.payload, local.payload);
+    mergedAt = newerIso(local.updated_at, cloud.updated_at)
+      ? local.updated_at || mergedAt
+      : cloud.updated_at || mergedAt;
+    log(
+      "passo1: nuvem→servidor (acessos da nuvem) + operação local; rev=" +
+        mergedAt +
+        " localWasNewer=" +
+        newerIso(local.updated_at, cloud.updated_at)
+    );
   } else {
     log("nada para sincronizar (local e nuvem vazios)");
     log("FIM sync horário");
     return;
   }
 
+  // Reset pedido: Lucelina 05780277478 → 123456 (fica no servidor e sobe à nuvem neste ciclo)
+  try {
+    const rLuc = forceResetFuncionarioSenha(mergedPayload, "05780277478", "123456");
+    if (rLuc.ok) {
+      mergedAt = new Date().toISOString();
+      log("senha Lucelina resetada no servidor para 123456 (" + rLuc.nome + ")");
+    } else {
+      log("aviso Lucelina: " + rLuc.reason);
+    }
+  } catch (e) {
+    log("aviso Lucelina reset: " + (e && e.message ? e.message : e));
+  }
+
   const saved = writeLocal({ payload: mergedPayload, updated_at: mergedAt });
-  log("local gravado rev=" + saved.updated_at + " keys=" + Object.keys(saved.payload || {}).length);
+  log(
+    "passo2: servidor pronto para intranet rev=" +
+      saved.updated_at +
+      " keys=" +
+      Object.keys(saved.payload || {}).length
+  );
 
   if (kvUrl && kvToken) {
     try {
