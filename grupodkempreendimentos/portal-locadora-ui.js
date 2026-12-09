@@ -979,7 +979,6 @@
   const panelManutencao = document.getElementById("panel-manutencao-locadora");
   const panelDocumentos = document.getElementById("panel-documentos-locadora");
   const panelLocalizacao = document.getElementById("panel-localizacao-locadora");
-  const panelLocalizacaoVeiculos = document.getElementById("panel-localizacao-veiculos-locadora");
   const panelFinanceiro = document.getElementById("panel-financeiro-locadora");
   const panelFinanceiroCeo = document.getElementById("panel-financeiro-ceo-locadora");
   const panelEstoque = document.getElementById("panel-estoque-locadora");
@@ -996,7 +995,6 @@
   const btnFinanceiroCeo = document.getElementById("btn-locadora-financeiro-ceo");
   const btnEstoque = document.getElementById("btn-locadora-estoque");
   const btnLocalizacao = document.getElementById("btn-locadora-localizacao");
-  const btnLocalizacaoVeiculos = document.getElementById("btn-locadora-localizacao-veiculos");
   const btnSair = document.getElementById("btn-sair");
   const portalUnitBackBtn = document.getElementById("portal-unit-back-btn");
   const logadoSubtextPreparacao = document.getElementById("logado-subtext-preparacao");
@@ -1006,7 +1004,6 @@
   const btnVoltarManutencao = document.getElementById("btn-voltar-manutencao-locadora");
   const btnVoltarDocumentos = document.getElementById("btn-voltar-documentos-locadora");
   const btnVoltarLocalizacao = document.getElementById("btn-voltar-localizacao-locadora");
-  const btnVoltarLocalizacaoVeiculos = document.getElementById("btn-voltar-localizacao-veiculos-locadora");
   const formNovaSenha = document.getElementById("form-nova-senha");
   const formPortalCadastroColaborador = document.getElementById("formPortalCadastroColaborador");
 
@@ -1689,7 +1686,6 @@
     valor: "Valor",
     cor: "Cor",
     chassi: "Chassi",
-    imei: "IMEI do rastreador",
     anoModelo: "Ano/modelo",
     renavam: "Renavam",
     motor: "Motor",
@@ -2793,7 +2789,6 @@
     btnOperacao?.classList.toggle("hidden", !allowOp);
     btnManutencao?.classList.toggle("hidden", !allowOp);
     btnLocalizacao?.classList.toggle("hidden", !allowOp);
-    btnLocalizacaoVeiculos?.classList.toggle("hidden", !allowOp);
     btnDocumentos?.classList.toggle("hidden", modo === "cliente" || !isPortalDocumentosAcesso());
     const allowFin = currentUnit === "locadora" && modo !== "cliente" && roleEfetivo === "owner";
     btnLog?.classList.toggle("hidden", !allowFin);
@@ -3359,8 +3354,7 @@
 
   function hideAllPanels() {
     if (typeof window.__DK_clienteGeoMapaOnHide === "function") window.__DK_clienteGeoMapaOnHide();
-    if (typeof window.__DK_veiculoGeoMapaOnHide === "function") window.__DK_veiculoGeoMapaOnHide();
-    [panelLogin, panelPlataforma, panelSenha, panelLogado, panelOperacao, panelManutencao, panelLocalizacao, panelLocalizacaoVeiculos, panelDocumentos, panelLog, panelEstoque, panelFinanceiro, panelFinanceiroCeo].forEach(
+    [panelLogin, panelPlataforma, panelSenha, panelLogado, panelOperacao, panelManutencao, panelLocalizacao, panelDocumentos, panelLog, panelEstoque, panelFinanceiro, panelFinanceiroCeo].forEach(
       (p) => {
         if (p) p.classList.add("hidden");
       }
@@ -3657,7 +3651,6 @@
       btnOperacao?.classList.add("hidden");
       btnManutencao?.classList.add("hidden");
       btnLocalizacao?.classList.add("hidden");
-      btnLocalizacaoVeiculos?.classList.add("hidden");
       btnDocumentos?.classList.add("hidden");
       btnLog?.classList.add("hidden");
       btnFinanceiro?.classList.add("hidden");
@@ -3709,13 +3702,11 @@
     if (typeof window.__DK_financeiroReset === "function") window.__DK_financeiroReset();
     if (typeof window.__DK_financeiroCeoReset === "function") window.__DK_financeiroCeoReset();
     if (typeof window.__DK_clienteGeoMapaOnHide === "function") window.__DK_clienteGeoMapaOnHide();
-    if (typeof window.__DK_veiculoGeoMapaOnHide === "function") window.__DK_veiculoGeoMapaOnHide();
     const vinhaFinanceiro = Boolean(viewFinanceiro?.classList.contains("view--active"));
     const vinhaFinanceiroCeo = Boolean(viewFinanceiroCeo?.classList.contains("view--active"));
     panelOperacao?.classList.add("hidden");
     panelManutencao?.classList.add("hidden");
     panelLocalizacao?.classList.add("hidden");
-    panelLocalizacaoVeiculos?.classList.add("hidden");
     panelDocumentos?.classList.add("hidden");
     panelEstoque?.classList.add("hidden");
     panelLog?.classList.add("hidden");
@@ -3761,7 +3752,6 @@
     btnOperacao?.classList.add("hidden");
     btnManutencao?.classList.add("hidden");
     btnLocalizacao?.classList.add("hidden");
-    btnLocalizacaoVeiculos?.classList.add("hidden");
     btnDocumentos?.classList.add("hidden");
     btnLog?.classList.add("hidden");
     btnFinanceiro?.classList.add("hidden");
@@ -3778,7 +3768,6 @@
     manutencao: "Manutenção",
     estoque: "Estoque",
     localizacao: "Localização de clientes",
-    "localizacao-veiculos": "Localização de veículos",
     documentos: "Documentos",
     financeiro: "Financeiro",
     "financeiro-ceo": "Financeiro CEO",
@@ -3900,19 +3889,16 @@
       void portalAreaTrabalhoPedido(areaRenovada, "renovar")
         .then(({ res, data }) => {
           if (portalAreaLockIdAtual !== areaRenovada) return;
-          if (data?.expirada) {
-            portalPararRenovacaoArea();
-            portalAreaLockIdAtual = "";
-            portalAreaLockMarca = 0;
-            portalBuscarOcupacaoBotoes();
+          if (data?.expirada) return;
+          if (data?.compartilhada || data?.aviso) {
+            portalRegistrarOcupacaoVista(areaRenovada, data?.nome);
+            portalPintarOcupacaoBotoes(portalOcupacaoCache);
             return;
           }
           if (res.status === 409 || data?.ocupada) {
+            /* Não expulsar: presença é aviso; escrita conflita no registro (409). */
             portalRegistrarOcupacaoVista(areaRenovada, data?.nome);
             portalPintarOcupacaoBotoes(portalOcupacaoCache);
-            portalPararRenovacaoArea();
-            portalAreaLockIdAtual = "";
-            portalAreaLockMarca = 0;
           }
         })
         .catch(() => {});
@@ -3931,36 +3917,28 @@
     const id = portalAreaLockId(area);
     if (!id) return true;
     if (portalAreaLockIdAtual === id) return true;
+    /* Presença Redis é só aviso (OCUPADO POR…). Nunca bloqueia a abertura da aba. */
     try {
       const marca = Date.now();
       const { res, data } = await portalAreaTrabalhoPedido(id, "entrar", marca);
-      if (res.status === 409 || data?.ocupada) {
-        portalRegistrarOcupacaoVista(id, data?.nome);
-        portalPintarOcupacaoBotoes(portalOcupacaoCache);
-        const btn = document.querySelector(`[data-area-ocupacao="${id}"]`);
-        const jaVisivel = Boolean(btn && btn.classList.contains("is-ocupado"));
-        /* Se o botão já mostra OCUPADO POR…, só pulsa — sem alerta repetido. */
-        if (!jaVisivel) portalAvisarAreaOcupada(id, data?.nome);
-        return false;
-      }
-      if (res && res.ok && data && data.livre !== false && !data.compartilhada && data.ok !== false) {
-        portalIniciarRenovacaoArea(id, data.marca || marca);
-        return true;
-      }
-      if (data && data.nome) {
+      if (res && res.ok && data) {
+        if (data.nome && (data.compartilhada || data.aviso || data.ocupada)) {
+          portalRegistrarOcupacaoVista(id, data.nome);
+        }
+        if (data.livre || data.ok !== false) {
+          if (!data.compartilhada) {
+            portalIniciarRenovacaoArea(id, data.marca || marca);
+          } else {
+            portalPintarOcupacaoBotoes(portalOcupacaoCache);
+          }
+        }
+      } else if (data && data.nome) {
         portalRegistrarOcupacaoVista(id, data.nome);
-        portalPintarOcupacaoBotoes(portalOcupacaoCache);
       }
-      if (portalRespostaAreaTransitoria(res?.status) || res?.status === 503) {
-        /* Redis/nuvem indisponível — não trava a operação do dia. */
-        return true;
-      }
-      if (res && res.ok && data && data.livre === false) return false;
     } catch {
       /* Redis/nuvem falhou — a tela abre na mesma */
-      return true;
     }
-    return false;
+    return true;
   }
 
   function portalSairAreaExclusiva() {
@@ -4198,7 +4176,6 @@
     }
     if (area === "financeiro-ceo" && viewFinanceiroCeo?.classList.contains("view--active")) return;
     if (area === "localizacao" && panelLocalizacao && !panelLocalizacao.classList.contains("hidden")) return;
-    if (area === "localizacao-veiculos" && panelLocalizacaoVeiculos && !panelLocalizacaoVeiculos.classList.contains("hidden")) return;
     if (area === "estoque" && panelEstoque && !panelEstoque.classList.contains("hidden")) return;
     if (area === "operacao" && panelOperacao && !panelOperacao.classList.contains("hidden")) return;
     if (area === "manutencao" && panelManutencao && !panelManutencao.classList.contains("hidden")) return;
@@ -4230,9 +4207,6 @@
     } else if (area === "localizacao") {
       panelLocalizacao?.classList.remove("hidden");
       if (typeof window.__DK_clienteGeoMapaOnShow === "function") window.__DK_clienteGeoMapaOnShow();
-    } else if (area === "localizacao-veiculos") {
-      panelLocalizacaoVeiculos?.classList.remove("hidden");
-      if (typeof window.__DK_veiculoGeoMapaOnShow === "function") window.__DK_veiculoGeoMapaOnShow();
     } else if (area === "operacao") {
       panelOperacao?.classList.remove("hidden");
       refreshPortalOperacaoNavPorAcessos();
@@ -4956,7 +4930,18 @@
         return;
       }
       const funcionario = auth.funcionario;
-      if (typeof window.__DK_markCloudLocalOnly === "function") {
+      if (window.DK_MODO_LOCAL === true) {
+        if (typeof window.__DK_markCloudLocalOnly === "function") {
+          window.__DK_markCloudLocalOnly();
+        }
+        if (typeof window.__DK_resumeCloudSyncAfterRemoteLogin === "function") {
+          try {
+            window.__DK_resumeCloudSyncAfterRemoteLogin();
+          } catch {
+            /* ignore */
+          }
+        }
+      } else if (typeof window.__DK_markCloudLocalOnly === "function") {
         window.__DK_markCloudLocalOnly();
       }
       if (funcionario.role === "operacao" && funcionario.mustChangePassword) {
@@ -4976,6 +4961,14 @@
       }
       if (portalFuncionarioEhCeo(funcionario)) {
         portalFecharLoginNoSite();
+        if (window.DK_MODO_LOCAL === true) {
+          currentUnit = "locadora";
+          if (loginUnit) loginUnit.value = "locadora";
+          showView("unit");
+          setPortalHash("locadora/empresa");
+          finalizarLoginEquipaPortal(funcionario);
+          return;
+        }
         finalizarLoginEquipaPortal(funcionario);
         portalAbrirEscolhaUnidadesCeo();
         return;
@@ -6312,25 +6305,11 @@
     });
   });
 
-  btnLocalizacaoVeiculos?.addEventListener("click", () => {
-    portalAbrirSeAreaLivre("localizacao-veiculos", () => {
-      portalOperacaoOnScreenChange();
-      hideAllPanels();
-      panelLocalizacaoVeiculos?.classList.remove("hidden");
-      if (typeof window.__DK_veiculoGeoMapaOnShow === "function") window.__DK_veiculoGeoMapaOnShow();
-      portalPersistirAreaAtiva("localizacao-veiculos");
-    });
-  });
-
   btnVoltarDocumentos?.addEventListener("click", () => {
     portalVoltarEquipaLocadora();
   });
 
   btnVoltarLocalizacao?.addEventListener("click", () => {
-    portalVoltarEquipaLocadora();
-  });
-
-  btnVoltarLocalizacaoVeiculos?.addEventListener("click", () => {
     portalVoltarEquipaLocadora();
   });
 
@@ -12453,7 +12432,6 @@
     btnOperacao?.classList.add("hidden");
     btnManutencao?.classList.add("hidden");
     btnLocalizacao?.classList.add("hidden");
-    btnLocalizacaoVeiculos?.classList.add("hidden");
     btnDocumentos?.classList.add("hidden");
     btnLog?.classList.add("hidden");
     btnFinanceiro?.classList.add("hidden");
@@ -14023,12 +14001,6 @@
     set("operacaoVeiculoValor", veiculo.valor);
     set("operacaoVeiculoCor", veiculo.cor);
     set("operacaoVeiculoChassi", veiculo.chassi);
-    set(
-      "operacaoVeiculoImei",
-      String(veiculo.imei || "")
-        .replace(/\D/g, "")
-        .slice(0, 15)
-    );
     set("operacaoVeiculoAnoModelo", veiculo.anoModelo);
     set("operacaoVeiculoRenavam", veiculo.renavam);
     set("operacaoVeiculoMotor", veiculo.motor);
@@ -16101,45 +16073,6 @@
     return portalCountVeiculosGrupos(portal) + portalCountVeiculosGrupos(frota);
   }
 
-  function portalVeiculoEhTesteFantasmaRelatorio(v) {
-    if (!v || typeof v !== "object") return false;
-    if (typeof portalRegistroEhTeste === "function" && portalRegistroEhTeste(v)) return true;
-    const pl =
-      typeof normalizePlate === "function"
-        ? normalizePlate(v.placa)
-        : String(v.placa || "")
-            .toUpperCase()
-            .replace(/[^A-Z0-9]/g, "");
-    const tag = String(v.tag || "")
-      .toUpperCase()
-      .replace(/\s|-/g, "");
-    const marca = String(v.marca || "").toUpperCase();
-    const modelo = String(v.modelo || "").toUpperCase();
-    const prop = String(v.proprietario || "").toUpperCase();
-    return (
-      pl === "AAA1A11" ||
-      tag === "DKMT184" ||
-      prop === "CURSOR1" ||
-      (marca === "TESTE" && modelo.includes("CURSOR")) ||
-      modelo.includes("CURSOR E2E")
-    );
-  }
-
-  function portalVeiculoChavesDedupRelatorio(v, plateOf) {
-    const keys = [];
-    const pl = plateOf(v);
-    if (pl) keys.push(`P:${pl}`);
-    const chassi = String(v?.chassi || "")
-      .toUpperCase()
-      .replace(/[^A-Z0-9]/g, "");
-    if (chassi.length >= 10) keys.push(`C:${chassi}`);
-    const tag = String(v?.tag || "")
-      .toUpperCase()
-      .replace(/\s|-/g, "");
-    if (/^DK(MT|CR)\d+$/.test(tag)) keys.push(`T:${tag}`);
-    return keys;
-  }
-
   function buildPortalRelatorioVeiculoFrotaSections() {
     /* Cada veículo aparece UMA só vez: ou em «locados» (placa com protocolo ativo) ou em «inativos». */
     const activePlates =
@@ -16155,40 +16088,18 @@
       ativos: { portal: [], frota: [] },
     };
     const vistos = new Set();
-    const escolhidos = [];
-    const score = (v, origem) => {
-      const pl = plateOf(v);
-      let s = 0;
-      if (pl && activePlates.has(pl)) s += 100;
-      if (origem === "portal") s += 10;
-      if (String(v?.chassi || "").trim()) s += 2;
-      if (!portalVeiculoEhTesteFantasmaRelatorio(v)) s += 5;
-      return s;
-    };
     const add = (v, origem) => {
-      if (portalVeiculoEhTesteFantasmaRelatorio(v)) return;
       const pl = plateOf(v);
       const tag = String(v.tag || "").trim();
       if (!pl && !tag) return;
-      const keys = portalVeiculoChavesDedupRelatorio(v, plateOf);
-      if (!keys.length) return;
-      const conflito = escolhidos.find((item) => item.keys.some((k) => keys.includes(k)));
-      if (conflito) {
-        if (score(v, origem) <= conflito.score) return;
-        conflito.keys.forEach((k) => vistos.delete(k));
-        const idx = escolhidos.indexOf(conflito);
-        if (idx >= 0) escolhidos.splice(idx, 1);
-      }
-      keys.forEach((k) => vistos.add(k));
-      escolhidos.push({ v, origem, keys, score: score(v, origem) });
+      const chave = pl || `TAG:${tag.toUpperCase()}`;
+      if (vistos.has(chave)) return;
+      vistos.add(chave);
+      const bloco = pl && activePlates.has(pl) ? buckets.ativos : buckets.inativos;
+      bloco[origem].push(v);
     };
     portalLoadVeiculosFrotaCadastro().forEach((v) => add(v, "portal"));
     portalLoadFrotaPlanilhaVeiculos().forEach((v) => add(v, "frota"));
-    escolhidos.forEach(({ v, origem }) => {
-      const pl = plateOf(v);
-      const bloco = pl && activePlates.has(pl) ? buckets.ativos : buckets.inativos;
-      bloco[origem].push(v);
-    });
     return {
       inativos: {
         portal: portalSortVeiculosCarrosDepoisMotos(buckets.inativos.portal),
@@ -16391,10 +16302,7 @@
   function portalVeiculoRowRelatorioGeral(item) {
     const ativo = Boolean(item?.ativo);
     const status = ativo ? "Locado" : "Inativo";
-    const base = portalVeiculoRowRelatorio(item.v, { ativo });
-    const chassi = String(item?.v?.chassi || "").trim().toUpperCase() || "—";
-    // Status + Tag + Placa + Chassi + restante (Tipo…CPF/CNPJ)
-    return [status, base[0], base[1], chassi, ...base.slice(2)];
+    return [status, ...portalVeiculoRowRelatorio(item.v, { ativo })];
   }
 
   function getPortalRelatorioVeiculoGeralContext() {
@@ -16402,7 +16310,6 @@
       "Status",
       "Tag",
       "Placa",
-      "Chassi",
       "Tipo",
       "Marca",
       "Modelo",
@@ -16463,7 +16370,7 @@
       headers,
       rows,
       fileSlug: "veiculos-geral",
-      textColumns: [1, 2, 3, 7],
+      textColumns: [1, 2, 6],
       stats: {
         total: lista.length,
         inativos: lista.filter((x) => !x.ativo).length,
@@ -18697,8 +18604,8 @@
   }
 
   /**
-   * Alinha o cadastro local à frota oficial (PostgreSQL). Não reaproveita
-   * placas locais a mais (ex.: tipografia SOJ/SJO ou AAA1A11 de teste).
+   * O relatório da frota lia só a cópia deste PC. A mensagem «na nuvem» já tinha
+   * conferido o Redis, mas este computador continuava com a lista antiga.
    */
   async function portalSincronizarVeiculosCadastroComNuvemOficial() {
     try {
@@ -18706,50 +18613,34 @@
         typeof dkPortalCloudFetchHeaders === "function" ? dkPortalCloudFetchHeaders() : {};
       const q = typeof dkPortalCloudChannelQuery === "function" ? dkPortalCloudChannelQuery() : "";
       const sep = q ? (String(q).startsWith("?") ? "&" : "?") : "?";
-      let cloud = null;
-      let source = "dk_veiculos";
-      try {
-        const pgUrl = `/api/cadastro-veiculos${q || ""}${sep}nocache=${Date.now()}`;
-        const pgRes = await fetch(pgUrl, { cache: "no-store", headers });
-        const pgJ = await pgRes.json().catch(() => ({}));
-        if (pgRes.ok && Array.isArray(pgJ?.data) && pgJ.data.length) {
-          cloud = pgJ.data;
-          source = pgJ.source || "dk_veiculos";
-        }
-      } catch {
-        cloud = null;
-      }
-      if (!Array.isArray(cloud) || !cloud.length) {
-        const url = `/api/dk-cloud-snapshot${q || ""}${sep}nocache=${Date.now()}`;
-        const res = await fetch(url, { cache: "no-store", headers });
-        const data = await res.json().catch(() => ({}));
-        cloud = data?.payload?.dk_veiculos_cadastro;
-        source = "snapshot";
-      }
+      const url = `/api/dk-cloud-snapshot${q || ""}${sep}nocache=${Date.now()}`;
+      const res = await fetch(url, { cache: "no-store", headers });
+      const data = await res.json().catch(() => ({}));
+      const cloud = data?.payload?.dk_veiculos_cadastro;
       if (!Array.isArray(cloud) || !cloud.length) {
         return { ok: false, reason: "sem_frota_nuvem", total: 0 };
       }
-      const byChave = new Map();
-      const plateOf = (v) => portalPlacaRelatorioKey(v);
+      const byPlaca = new Map();
       cloud.forEach((v) => {
-        if (portalVeiculoEhTesteFantasmaRelatorio(v)) return;
-        const pl = plateOf(v);
+        const pl = portalPlacaRelatorioKey(v);
         if (!pl) return;
-        const row = v && v.origemPortal === true ? v : { ...v, origemPortal: true };
-        const keys = portalVeiculoChavesDedupRelatorio(row, plateOf);
-        const conflito = [...byChave.entries()].find(([, item]) =>
-          item.keys.some((k) => keys.includes(k))
-        );
-        const ativo =
-          typeof getActivePlatesSet === "function" ? getActivePlatesSet().has(pl) : false;
-        const score = (ativo ? 100 : 0) + (String(row.chassi || "").trim() ? 2 : 0);
-        if (conflito) {
-          if (score <= conflito[1].score) return;
-          byChave.delete(conflito[0]);
-        }
-        byChave.set(pl, { row, keys, score });
+        byPlaca.set(pl, v && v.origemPortal === true ? v : { ...v, origemPortal: true });
       });
-      const unified = Array.from(byChave.values()).map((item) => item.row);
+      if (typeof loadCadastro === "function" && typeof CAD_VEICULOS_KEY !== "undefined") {
+        (loadCadastro(CAD_VEICULOS_KEY) || []).forEach((v) => {
+          const pl = portalPlacaRelatorioKey(v);
+          if (!pl || byPlaca.has(pl)) return;
+          if (!v || v.origemPortal !== true) return;
+          if (
+            typeof window.__DK_isVeiculoFantasmaCadastro === "function" &&
+            window.__DK_isVeiculoFantasmaCadastro(v)
+          ) {
+            return;
+          }
+          byPlaca.set(pl, v);
+        });
+      }
+      const unified = Array.from(byPlaca.values());
       const prevSuppress = window.__DK_suppressPortalCadastroPush;
       window.__DK_suppressPortalCadastroPush = true;
       try {
@@ -18769,7 +18660,7 @@
         window.__DK_suppressPortalCadastroPush = prevSuppress;
       }
       if (typeof renderOperacaoVeiculoResumoFrota === "function") renderOperacaoVeiculoResumoFrota();
-      return { ok: true, total: unified.length, fromCloud: cloud.length, source };
+      return { ok: true, total: unified.length, fromCloud: cloud.length };
     } catch (e) {
       return { ok: false, reason: String(e?.message || e || "erro"), total: 0 };
     }
@@ -19045,110 +18936,7 @@
     return "DK MEU TRANSPORTE-MOTO";
   }
 
-  function portalRelPagApiHeaders() {
-    const base = typeof window.__DK_portalApiHeaders === "function" ? window.__DK_portalApiHeaders() : {};
-    return { Accept: "application/json", ...base };
-  }
-
-  async function portalFetchPagamentosPeriodoOficial(inicioBr, fimBr) {
-    const inicio = String(inicioBr || "").trim();
-    const fim = String(fimBr || "").trim();
-    if (!inicio || !fim) return { ok: false, reason: "periodo_invalido", pagamentos: [] };
-    const url =
-      "/api/dk-pagamento-locacao?inicio=" +
-      encodeURIComponent(inicio) +
-      "&fim=" +
-      encodeURIComponent(fim) +
-      "&nocache=" +
-      Date.now();
-    try {
-      const res = await fetch(url, { method: "GET", cache: "no-store", headers: portalRelPagApiHeaders() });
-      const data = await res.json().catch(() => ({}));
-      if (!(res.status >= 200 && res.status < 300) || !data || data.ok !== true) {
-        return {
-          ok: false,
-          status: res.status,
-          reason: (data && data.reason) || "leitura",
-          pagamentos: [],
-        };
-      }
-      return data;
-    } catch {
-      return { ok: false, reason: "rede", pagamentos: [] };
-    }
-  }
-
-  async function portalRelPagAggLocsHidratadas(inicioBr, fimBr) {
-    const base =
-      typeof loadCadastro === "function" && typeof CAD_LOCACOES_KEY !== "undefined"
-        ? loadCadastro(CAD_LOCACOES_KEY)
-        : [];
-    const byNc = new Map();
-    for (const loc of base || []) {
-      const nc = normPortalNumeroContrato(loc?.numeroContrato || "");
-      if (!nc) continue;
-      byNc.set(nc, loc && typeof loc === "object" ? { ...loc } : loc);
-    }
-    if (window.__DK_LOCACAO_PG !== true) return Array.from(byNc.values());
-
-    const periodo = await portalFetchPagamentosPeriodoOficial(inicioBr, fimBr);
-    const pags = periodo?.ok && Array.isArray(periodo.pagamentos) ? periodo.pagamentos : [];
-    const ncsPeriodo = new Set();
-    const precisaDetalhe = new Set();
-    for (const p of pags) {
-      const nc = normPortalNumeroContrato(p?.numeroContrato || "");
-      if (!nc) continue;
-      ncsPeriodo.add(nc);
-      let loc = byNc.get(nc);
-      const eraResumo = !loc || loc.__dkResumo === true;
-      if (!loc) {
-        loc = {
-          numeroContrato: nc,
-          cpf: p.cpfContrato || "",
-          placa: p.placaContrato || "",
-          portalLancamentosAluguel: [],
-        };
-        byNc.set(nc, loc);
-      }
-      if (!Array.isArray(loc.portalLancamentosAluguel)) loc.portalLancamentosAluguel = [];
-      const proto = String(p.protocoloLancamento || "").trim();
-      const dataBr = String(p.data || "").trim();
-      const valor = Number(p.valor);
-      const existe = loc.portalLancamentosAluguel.some((x) => {
-        const xp = String(x?.protocoloLancamento || "").trim();
-        if (proto && xp && proto === xp) return true;
-        return String(x?.data || "").trim() === dataBr && Number(x?.valor) === valor;
-      });
-      if (!existe) loc.portalLancamentosAluguel.push({ ...p });
-      if (eraResumo) precisaDetalhe.add(nc);
-    }
-
-    const detalheFn = typeof window.__DK_locacaoPgDetalhe === "function" ? window.__DK_locacaoPgDetalhe : null;
-    if (detalheFn && precisaDetalhe.size) {
-      const fila = Array.from(precisaDetalhe);
-      const conc = 6;
-      for (let i = 0; i < fila.length; i += conc) {
-        const fatia = fila.slice(i, i + conc);
-        await Promise.all(
-          fatia.map(async (nc) => {
-            try {
-              const det = await detalheFn(nc);
-              if (det?.ok && det.locacao) {
-                const limpo = { ...det.locacao };
-                delete limpo.__dkResumo;
-                byNc.set(nc, limpo);
-              }
-            } catch {
-              /* mantém o que já foi injectado do período */
-            }
-          })
-        );
-      }
-    }
-    return Array.from(byNc.values());
-  }
-
-  function collectPortalRelPagamentoAgregadoPorProtocolo(inicioBr, fimBr, locsOpt) {
+  function collectPortalRelPagamentoAgregadoPorProtocolo(inicioBr, fimBr) {
     const parse = typeof parseBrDate === "function" ? parseBrDate : null;
     const sIn = String(inicioBr || "").trim();
     const sFi = String(fimBr || "").trim();
@@ -19181,9 +18969,8 @@
       startMs = new Date(d1.getFullYear(), d1.getMonth(), d1.getDate()).getTime();
       endMs = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate(), 23, 59, 59, 999).getTime();
     }
-    const locs = Array.isArray(locsOpt)
-      ? locsOpt
-      : typeof loadCadastro === "function" && typeof CAD_LOCACOES_KEY !== "undefined"
+    const locs =
+      typeof loadCadastro === "function" && typeof CAD_LOCACOES_KEY !== "undefined"
         ? loadCadastro(CAD_LOCACOES_KEY)
         : [];
     const dig =
@@ -19342,8 +19129,8 @@
     </div>`;
   }
 
-  function buildPortalRelPagAggContext(modo, inicioBr, fimBr, locsOpt) {
-    const agg = collectPortalRelPagamentoAgregadoPorProtocolo(inicioBr, fimBr, locsOpt);
+  function buildPortalRelPagAggContext(modo, inicioBr, fimBr) {
+    const agg = collectPortalRelPagamentoAgregadoPorProtocolo(inicioBr, fimBr);
     const isDia = modo === "dia";
     const title = isDia
       ? "2.1 — Relatório de pagamento por dia"
@@ -19536,7 +19323,7 @@
     return Boolean(d && !Number.isNaN(d.getTime()));
   }
 
-  async function atualizarPortalRelPagAggTela(modo, opts = {}) {
+  function atualizarPortalRelPagAggTela(modo, opts = {}) {
     const abrirModal = opts.abrirModal === true;
     const msg = document.getElementById("operacaoLancAluguelInlineMsg");
     let inicio = "";
@@ -19558,19 +19345,7 @@
         return null;
       }
     }
-    if (msg) {
-      msg.textContent =
-        window.__DK_LOCACAO_PG === true
-          ? "A ler pagamentos oficiais do período na nuvem…"
-          : "A montar o relatório…";
-    }
-    let locsHidratadas = null;
-    try {
-      locsHidratadas = await portalRelPagAggLocsHidratadas(inicio, fim);
-    } catch {
-      locsHidratadas = null;
-    }
-    const ctx = buildPortalRelPagAggContext(modo, inicio, fim, locsHidratadas);
+    const ctx = buildPortalRelPagAggContext(modo, inicio, fim);
     renderPortalRelPagAggTable(modo, ctx);
     if (!ctx.ok) {
       if (abrirModal && msg) msg.textContent = "Datas inválidas. Use o formato DD/MM/AAAA.";
@@ -19586,20 +19361,20 @@
   }
 
   function gerarPortalRelPagAgg(modo) {
-    void atualizarPortalRelPagAggTela(modo, { abrirModal: true });
+    atualizarPortalRelPagAggTela(modo, { abrirModal: true });
   }
 
   function tentarAtualizarPortalRelPagAggAoMudarData(modo) {
     if (modo === "dia") {
       const v = String(document.getElementById("portalRelPagDiaData")?.value || "").trim();
       if (!dataBrRelPagValida(v)) return;
-      void atualizarPortalRelPagAggTela("dia");
+      atualizarPortalRelPagAggTela("dia");
       return;
     }
     const a = String(document.getElementById("portalRelPagPeriodoInicio")?.value || "").trim();
     const b = String(document.getElementById("portalRelPagPeriodoFim")?.value || "").trim();
     if (!dataBrRelPagValida(a) || !dataBrRelPagValida(b)) return;
-    void atualizarPortalRelPagAggTela("periodo");
+    atualizarPortalRelPagAggTela("periodo");
   }
 
   document.getElementById("portalRelPagDiaGerarBtn")?.addEventListener("click", (e) => {
@@ -25939,9 +25714,6 @@
     const valor = getVal("operacaoVeiculoValor");
     const cor = getVal("operacaoVeiculoCor");
     const chassi = getVal("operacaoVeiculoChassi");
-    const imei = String(getVal("operacaoVeiculoImei") || "")
-      .replace(/\D/g, "")
-      .slice(0, 15);
     const anoModelo = getVal("operacaoVeiculoAnoModelo");
     const renavam = getVal("operacaoVeiculoRenavam");
     const motor = getVal("operacaoVeiculoMotor");
@@ -26010,7 +25782,6 @@
       valor,
       cor,
       chassi,
-      imei,
       anoModelo,
       renavam,
       motor,
@@ -26031,7 +25802,6 @@
       valor: portalNormDiffVal(v?.valor),
       cor: portalNormDiffVal(v?.cor),
       chassi: portalNormDiffVal(v?.chassi),
-      imei: portalNormDiffVal(v?.imei),
       anoModelo: portalNormDiffVal(v?.anoModelo),
       renavam: portalNormDiffVal(v?.renavam),
       motor: portalNormDiffVal(v?.motor),
@@ -30194,80 +29964,6 @@
     loc.portalPagamentosAuditoria = mergeFn ? mergeFn([prev, [item]]) : prev.concat([item]);
   }
 
-  function portalNovoOperationIdPagamento() {
-    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
-    return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-      const r = (Math.random() * 16) | 0;
-      const v = c === "x" ? r : (r & 0x3) | 0x8;
-      return v.toString(16);
-    });
-  }
-
-  /**
-   * Apagar no ecrã sem remover em dk_pagamento_locacao faz o detalhe PG
-   * reintroduzir o lançamento na próxima abertura (hidratarPagamentosNoLoc).
-   */
-  async function portalConfirmarApagarPagamentoNoServidor(numeroContratoNorm, entry) {
-    const nc = normPortalNumeroContrato(numeroContratoNorm);
-    const proto = portalProtocoloLancamentoKey(entry);
-    if (!nc || !proto) return { ok: false, msg: "Não foi possível identificar o pagamento na nuvem." };
-    const headers = typeof window.__DK_portalApiHeaders === "function" ? window.__DK_portalApiHeaders() : {};
-    let lista;
-    try {
-      const r = await fetch(
-        "/api/dk-pagamento-locacao?numeroContrato=" + encodeURIComponent(nc) + "&nocache=" + Date.now(),
-        { method: "GET", cache: "no-store", headers }
-      );
-      lista = await r.json().catch(() => ({}));
-      if (!r.ok || lista?.ok === false) {
-        return { ok: false, msg: String(lista?.message || lista?.reason || MSG_LANC_SERVIDOR_NAO_CONFIRMOU) };
-      }
-    } catch {
-      return { ok: false, msg: MSG_LANC_SERVIDOR_NAO_CONFIRMOU };
-    }
-    const pagamentos = Array.isArray(lista?.pagamentos) ? lista.pagamentos : [];
-    const records = Array.isArray(lista?.records) ? lista.records : [];
-    const idx = pagamentos.findIndex((p) => portalProtocoloLancamentoKey(p) === proto);
-    if (idx < 0) return { ok: true, skipped: true };
-    const meta = records[idx] || {};
-    const id = String(meta.id || "").trim();
-    const version = Number(meta.version);
-    if (!id || !Number.isInteger(version) || version < 1) {
-      return { ok: false, msg: "Não foi possível localizar a versão do pagamento na nuvem." };
-    }
-    try {
-      const r = await fetch("/api/dk-pagamento-locacao", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...headers },
-        body: JSON.stringify({
-          operacao: "remove",
-          numeroContrato: nc,
-          id,
-          version,
-          operation_id: portalNovoOperationIdPagamento(),
-          pagamento: {
-            data: String(entry?.data || "").trim(),
-            valor: Number(entry?.valor) || 0,
-            protocoloLancamento: proto,
-          },
-          removido: true,
-        }),
-        cache: "no-store",
-      });
-      const data = await r.json().catch(() => ({}));
-      if (r.ok && (data.ok === true || data.success === true || data.removido === true || data.idempotent === true)) {
-        return { ok: true, data };
-      }
-      return {
-        ok: false,
-        msg: String(data?.message || data?.reason || MSG_LANC_SERVIDOR_NAO_CONFIRMOU),
-        data,
-      };
-    } catch {
-      return { ok: false, msg: MSG_LANC_SERVIDOR_NAO_CONFIRMOU };
-    }
-  }
-
   async function portalConfirmarLancamentoNoServidorAntesDeGravar(loc, entry) {
     const proto = String(entry?.protocoloLancamento || "").trim();
     if (!proto) return { ok: false, servidor: false, msg: MSG_LANC_SERVIDOR_NAO_CONFIRMOU };
@@ -30842,23 +30538,14 @@
         if (msg) msg.textContent = "Não foi possível identificar o pagamento.";
         return;
       }
-      const rowDel = (lancs || []).find((x) => portalProtocoloLancamentoKey(x) === proto);
       openPortalLancAluguelConfirmModal("Apagar este lançamento?", () => {
-        void (async () => {
-          if (msg) msg.textContent = "A apagar na nuvem…";
-          const nuvem = await portalConfirmarApagarPagamentoNoServidor(nc, rowDel || { protocoloLancamento: proto });
-          if (!nuvem.ok) {
-            if (msg) msg.textContent = nuvem.msg || "A nuvem não confirmou o apagar. Nada foi removido.";
-            return;
-          }
-          if (apagarPortalLancamentoAluguelPorProtocolo(cpf, nc, proto)) {
-            const refreshed = getPortalLocacaoLancAluguelAtual();
-            if (refreshed) applyOperacaoLancamentoAluguelFromLoc(refreshed);
-            if (msg) msg.textContent = "Pagamento removido.";
-          } else if (msg) {
-            msg.textContent = "Removido na nuvem, mas a lista local não atualizou — recarregue o contrato.";
-          }
-        })();
+        if (apagarPortalLancamentoAluguelPorProtocolo(cpf, nc, proto)) {
+          const refreshed = getPortalLocacaoLancAluguelAtual();
+          if (refreshed) applyOperacaoLancamentoAluguelFromLoc(refreshed);
+          if (msg) msg.textContent = "Pagamento removido.";
+        } else if (msg) {
+          msg.textContent = "Não foi possível apagar o pagamento.";
+        }
       });
       return;
     }
@@ -31693,22 +31380,6 @@
         semAutopreencher: true,
       });
     }
-    const rot = document.getElementById("operacaoInlineRelatorioRotatividade");
-    if (rot && !rot.classList.contains("hidden")) {
-      try {
-        renderOperacaoRelatorioRotatividade();
-      } catch (e) {
-        console.warn("[DK portal] repintar rotatividade após sync", e);
-      }
-    }
-    const ina = document.getElementById("operacaoInlineRelatorioInatividade");
-    if (ina && !ina.classList.contains("hidden")) {
-      try {
-        renderOperacaoRelatorioInatividade();
-      } catch (e) {
-        console.warn("[DK portal] repintar inatividade após sync", e);
-      }
-    }
   });
   refreshOperacaoLocacaoProtocoloPicker({ force: true });
   bindOperacaoLocacaoValorPlanoComputed();
@@ -31739,74 +31410,47 @@
   });
   document.getElementById("operacaoVeiculoApagarBtn")?.addEventListener("click", (e) => {
     e.preventDefault();
-    void (async () => {
-      if (!isPortalAdministradorTitularCpf()) return;
-      const plateRaw = String(document.getElementById("operacaoVeiculoPlaca")?.value || "");
-      const plate =
-        typeof normalizePlate === "function"
-          ? normalizePlate(plateRaw)
-          : plateRaw.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
-      const record = plate && typeof findPortalVeiculoByPlaca === "function" ? findPortalVeiculoByPlaca(plate) : null;
-      const msg = document.getElementById("operacaoVeiculoInlineMsg");
-      const ehTesteMarca =
-        String(record?.marca || "").toUpperCase() === "TESTE" ||
-        String(record?.modelo || "").toUpperCase().includes("CURSOR E2E") ||
-        String(record?.proprietario || "").toUpperCase() === "CURSOR1" ||
-        plate === "AAA1A11";
-      if (!record || (!portalRegistroEhTeste(record) && !ehTesteMarca)) {
-        window.alert("Só veículos marcados como TESTE podem ser apagados.");
-        return;
-      }
-      if (!window.confirm(`Apagar veículo de TESTE ${plate} e protocolos de teste desta placa?`)) return;
-      const nLoc = portalApagarLocacoesTestePorPlaca(plate);
-      try {
-        const tok =
-          typeof window.__DK_portalApiHeaders === "function" ? window.__DK_portalApiHeaders() : {};
-        const r = await fetch("/api/cadastro-veiculos", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", ...(tok || {}) },
-          body: JSON.stringify({
-            operacao: "delete",
-            veiculo: { id: record.id, placa: plate },
-          }),
-        });
-        const j = await r.json().catch(() => ({}));
-        if (!r.ok || !(j?.ok || j?.success)) {
-          if (msg) msg.textContent = `Falha ao apagar na nuvem (${j?.reason || r.status}).`;
-          return;
-        }
-      } catch (err) {
-        if (msg) msg.textContent = `Falha ao apagar na nuvem (${String(err?.message || err)}).`;
-        return;
-      }
-      const key =
-        typeof PORTAL_VEICULOS_KEY !== "undefined" ? PORTAL_VEICULOS_KEY : CAD_VEICULOS_KEY;
-      if (typeof loadCadastro === "function" && typeof saveCadastro === "function" && key) {
-        const veiculos = loadCadastro(key).filter((v) => {
-          const p =
-            typeof normalizePlate === "function"
-              ? normalizePlate(String(v.placa || ""))
-              : String(v.placa || "")
-                  .trim()
-                  .toUpperCase()
-                  .replace(/[^A-Z0-9]/g, "");
-          return p !== plate;
-        });
-        saveCadastro(key, veiculos);
-      }
-      portalPushCloudSnapshotAfterPersist();
-      const form = document.getElementById("formOperacaoVeiculoInline");
-      if (form && typeof form.reset === "function") form.reset();
-      portalResetAmbienteForm("Veiculo");
-      refreshOperacaoVeiculoApagarBtn("");
-      renderOperacaoVeiculoResumoFrota();
-      if (msg) {
-        msg.textContent =
-          nLoc > 0
-            ? `Veículo de teste apagado (${nLoc} protocolo(s) de teste removido(s)).`
-            : "Veículo de teste apagado.";
-      }
-    })();
+    if (!isPortalAdministradorTitularCpf()) return;
+    const plateRaw = String(document.getElementById("operacaoVeiculoPlaca")?.value || "");
+    const plate =
+      typeof normalizePlate === "function"
+        ? normalizePlate(plateRaw)
+        : plateRaw.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const record = plate && typeof findPortalVeiculoByPlaca === "function" ? findPortalVeiculoByPlaca(plate) : null;
+    const msg = document.getElementById("operacaoVeiculoInlineMsg");
+    if (!record || !portalRegistroEhTeste(record)) {
+      window.alert("Só veículos marcados como TESTE podem ser apagados.");
+      return;
+    }
+    if (!window.confirm(`Apagar veículo de TESTE ${plate} e protocolos de teste desta placa?`)) return;
+    const nLoc = portalApagarLocacoesTestePorPlaca(plate);
+    const key =
+      typeof PORTAL_VEICULOS_KEY !== "undefined" ? PORTAL_VEICULOS_KEY : CAD_VEICULOS_KEY;
+    if (typeof loadCadastro === "function" && typeof saveCadastro === "function" && key) {
+      const veiculos = loadCadastro(key).filter((v) => {
+        const p =
+          typeof normalizePlate === "function"
+            ? normalizePlate(String(v.placa || ""))
+            : String(v.placa || "")
+                .trim()
+                .toUpperCase()
+                .replace(/[^A-Z0-9]/g, "");
+        return p !== plate;
+      });
+      saveCadastro(key, veiculos);
+    }
+    portalPushCloudSnapshotAfterPersist();
+    const form = document.getElementById("formOperacaoVeiculoInline");
+    if (form && typeof form.reset === "function") form.reset();
+    portalResetAmbienteForm("Veiculo");
+    refreshOperacaoVeiculoApagarBtn("");
+    renderOperacaoVeiculoResumoFrota();
+    if (msg) {
+      msg.textContent =
+        nLoc > 0
+          ? `Veículo de teste apagado (${nLoc} protocolo(s) de teste removido(s)).`
+          : "Veículo de teste apagado.";
+    }
   });
   const formOperacaoLocacaoInline = document.getElementById("formOperacaoLocacaoInline");
   formOperacaoLocacaoInline?.addEventListener("submit", persistPortalOperacaoLocacaoInlineSubmit);
@@ -32678,154 +32322,6 @@
     }
   }
 
-  /** Meia-noite local do dia (ms). */
-  function portalMsInicioDiaRotatividade(ms) {
-    const d = new Date(Number(ms) || 0);
-    if (Number.isNaN(d.getTime())) return NaN;
-    d.setHours(0, 0, 0, 0);
-    return d.getTime();
-  }
-
-  /** Domingo (início da semana civil) do dia. */
-  function portalDomingoSemanaRotatividade(ms) {
-    const ini = portalMsInicioDiaRotatividade(ms);
-    if (!Number.isFinite(ini)) return NaN;
-    const d = new Date(ini);
-    d.setDate(d.getDate() - d.getDay());
-    return d.getTime();
-  }
-
-  function portalMsParaBrRotatividade(ms) {
-    const d = new Date(portalMsInicioDiaRotatividade(ms));
-    if (Number.isNaN(d.getTime())) return "";
-    return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
-  }
-
-  /**
-   * Contrato conta no dia D se já iniciou e ainda não finalizou nesse dia.
-   * Finalização em D não gera receita em D; início em D gera.
-   * Valor do dia = valor semanal / 7.
-   */
-  function portalContratoGeraReceitaNoDiaRotatividade(loc, dayMs) {
-    const dia = portalMsInicioDiaRotatividade(dayMs);
-    if (!Number.isFinite(dia)) return 0;
-    const iniBr = portalInicioBrRotatividade(loc);
-    const iniMs = portalMsInicioDiaRotatividade(portalBrToMsRotatividade(iniBr));
-    if (!Number.isFinite(iniMs) || dia < iniMs) return 0;
-    const fimBr = portalFormatDataFinalizacaoLocacao(loc);
-    if (fimBr) {
-      const fimMs = portalMsInicioDiaRotatividade(portalBrToMsRotatividade(fimBr));
-      if (Number.isFinite(fimMs) && dia >= fimMs) return 0;
-    }
-    const sem = portalValorSemanalRotatividade(loc);
-    if (!(sem > 0)) return 0;
-    return sem / 7;
-  }
-
-  /**
-   * Receita real do período: soma dia a dia, agrupada em semanas (domingo→sábado),
-   * cortando nas bordas do filtro (semanas quebradas no início/fim do mês).
-   */
-  function portalCalcularReceitaRealSemanalRotatividade(periodo) {
-    const vazio = { semanas: [], total: 0, dias: 0 };
-    if (!periodo?.ok || typeof loadCadastro !== "function" || typeof CAD_LOCACOES_KEY === "undefined") {
-      return vazio;
-    }
-    const isGhost =
-      typeof window.__DK_isLocacaoFantasmaCadastro === "function"
-        ? window.__DK_isLocacaoFantasmaCadastro
-        : () => false;
-    const locs = (loadCadastro(CAD_LOCACOES_KEY) || []).filter((l) => {
-      if (!l || typeof l !== "object") return false;
-      if (isGhost(l)) return false;
-      if (String(l.numeroContrato || "").replace(/\D/g, "") === "2099010199") return false;
-      if (typeof isPortalLocacaoCancelada === "function" && isPortalLocacaoCancelada(l)) return false;
-      return portalValorSemanalRotatividade(l) > 0;
-    });
-    const firstDay = portalMsInicioDiaRotatividade(periodo.startMs);
-    const lastDay = portalMsInicioDiaRotatividade(periodo.endMs);
-    if (!Number.isFinite(firstDay) || !Number.isFinite(lastDay) || firstDay > lastDay) return vazio;
-
-    const byWeek = new Map();
-    let total = 0;
-    let dias = 0;
-    const cursor = new Date(firstDay);
-    while (cursor.getTime() <= lastDay) {
-      const day = cursor.getTime();
-      let receitaDia = 0;
-      for (const loc of locs) receitaDia += portalContratoGeraReceitaNoDiaRotatividade(loc, day);
-      const domingo = portalDomingoSemanaRotatividade(day);
-      if (!byWeek.has(domingo)) {
-        byWeek.set(domingo, {
-          domingoMs: domingo,
-          iniMs: day,
-          fimMs: day,
-          dias: 0,
-          receita: 0,
-        });
-      }
-      const w = byWeek.get(domingo);
-      w.fimMs = day;
-      w.dias += 1;
-      w.receita += receitaDia;
-      total += receitaDia;
-      dias += 1;
-      cursor.setDate(cursor.getDate() + 1);
-    }
-    const semanas = Array.from(byWeek.values())
-      .sort((a, b) => a.domingoMs - b.domingoMs)
-      .map((w, idx) => ({
-        n: idx + 1,
-        iniBr: portalMsParaBrRotatividade(w.iniMs),
-        fimBr: portalMsParaBrRotatividade(w.fimMs),
-        dias: w.dias,
-        receita: w.receita,
-        quebrada: w.dias < 7,
-      }));
-    return { semanas, total, dias };
-  }
-
-  function portalAtualizarReceitaRealSemanalRotatividadeUi(periodo) {
-    const listaEl = document.getElementById("operacaoRotatividadeReceitaRealLista");
-    const totEl = document.getElementById("operacaoRotatividadeReceitaRealTotal");
-    const metaEl = document.getElementById("operacaoRotatividadeReceitaRealMeta");
-    if (!periodo?.ok) {
-      if (listaEl) listaEl.innerHTML = "";
-      if (totEl) totEl.textContent = "—";
-      if (metaEl) metaEl.textContent = "Informe o período do filtro";
-      return;
-    }
-    const calc = portalCalcularReceitaRealSemanalRotatividade(periodo);
-    if (listaEl) {
-      if (!calc.semanas.length) {
-        listaEl.innerHTML = `<div class="portal-rotatividade-receita-real__semana"><span>Sem dados no período</span><span>—</span></div>`;
-      } else {
-        listaEl.innerHTML = calc.semanas
-          .map((s) => {
-            const cls = s.quebrada ? " portal-rotatividade-receita-real__semana--quebrada" : "";
-            const rotulo = s.quebrada
-              ? `Semana ${s.n} quebrada · ${s.iniBr} a ${s.fimBr} · ${s.dias} dia${s.dias === 1 ? "" : "s"}`
-              : `Semana ${s.n} · ${s.iniBr} a ${s.fimBr}`;
-            return `<div class="portal-rotatividade-receita-real__semana${cls}"><span>${portalEscapeHtml(rotulo)}</span><span>${portalEscapeHtml(portalFmtBrlRotatividade(s.receita))}</span></div>`;
-          })
-          .join("");
-      }
-    }
-    if (totEl) totEl.textContent = portalFmtBrlRotatividade(calc.total);
-    if (metaEl) {
-      metaEl.textContent = calc.dias
-        ? `Soma dia a dia (valor semanal ÷ 7) · ${calc.dias} dia${calc.dias === 1 ? "" : "s"} · ${calc.semanas.length} semana${calc.semanas.length === 1 ? "" : "s"}`
-        : "";
-    }
-    try {
-      window.__DK_ultimaReceitaRealSemanal = calc;
-    } catch {
-      /* ignore */
-    }
-  }
-
-  window.__DK_calcularReceitaRealSemanalRotatividade = portalCalcularReceitaRealSemanalRotatividade;
-
   function portalNomeClienteRotatividade(loc) {
     const nome = String(loc?.nomeCliente || loc?.clienteNome || loc?.nome || loc?.cliente || "").trim();
     if (nome) return nome.toUpperCase();
@@ -33041,7 +32537,6 @@
       if (el) el.textContent = t;
     };
     portalAtualizarReceitaSemanalAtualRotatividadeUi();
-    portalAtualizarReceitaRealSemanalRotatividadeUi(periodo);
     if (!periodo.ok) {
       setTxt("operacaoRotatividadeQtdNovos", "—");
       setTxt("operacaoRotatividadeQtdFim", "—");
@@ -33108,57 +32603,6 @@
       .join("");
   }
 
-  async function portalEnsureLocacoesParaRelatoriosOperacao(_opts) {
-    const hint =
-      document.getElementById("operacaoRotatividadeHint") ||
-      document.getElementById("operacaoInatividadeHint");
-    const prevHint = hint ? String(hint.textContent || "") : "";
-    if (hint) hint.textContent = "A carregar locações do servidor…";
-    try {
-      if (
-        window.__DK_LOCACAO_PG === true &&
-        typeof window.__DK_locacaoPgRecarregar === "function"
-      ) {
-        const r = await window.__DK_locacaoPgRecarregar();
-        const n = Array.isArray(window.__DK_locacoesPgCache)
-          ? window.__DK_locacoesPgCache.length
-          : 0;
-        if (n > 0) return { ok: true, source: "postgres", locacoes: n, raw: r };
-        /* Cache vazio/erro PG: hidrata pelo snapshot oficial para o relatório não ficar zerado. */
-        try {
-          const row =
-            typeof window.__DK_fetchCloudSnapshotPayload === "function"
-              ? await window.__DK_fetchCloudSnapshotPayload({ fresh: true })
-              : null;
-          const locs = row?.payload?.dk_locacoes_cadastro;
-          if (Array.isArray(locs) && locs.length) {
-            if (typeof window.__DK_locacaoPgAplicarCache === "function") {
-              window.__DK_locacaoPgAplicarCache(locs);
-            } else {
-              window.__DK_locacoesPgCache = locs.slice();
-            }
-            window.__DK_LOCACAO_PG_ERRO = "";
-            return { ok: true, source: "cloud-fallback", locacoes: locs.length };
-          }
-        } catch (eFb) {
-          console.warn("[DK portal] fallback nuvem relatório", eFb);
-        }
-        return { ok: false, reason: "pg_empty", raw: r };
-      }
-      const cloud = await portalEnsureLocacoesFromCloud({ force: true });
-      return cloud && typeof cloud === "object"
-        ? { ...cloud, source: cloud.source || "cloud" }
-        : { ok: false, reason: "sync_failed" };
-    } catch (e) {
-      console.warn("[DK portal] sync locações relatório", e);
-      return { ok: false, error: e };
-    } finally {
-      if (hint && hint.textContent === "A carregar locações do servidor…") {
-        hint.textContent = prevHint || "—";
-      }
-    }
-  }
-
   function openOperacaoRelatorioRotatividade() {
     portalAbrirTelaOperacao("operacao-relatorio-rotatividade", () => {
     portalOperacaoOnScreenChange();
@@ -33173,7 +32617,7 @@
     if (typeof window.bindDateMasksInContainer === "function") {
       window.bindDateMasksInContainer(pane);
     }
-    void portalEnsureLocacoesParaRelatoriosOperacao({ force: true }).finally(() => {
+    void portalEnsureLocacoesFromCloud({ force: false }).finally(() => {
       renderOperacaoRelatorioRotatividade();
     });
     renderOperacaoRelatorioRotatividade();
@@ -33184,9 +32628,7 @@
     openOperacaoRelatorioRotatividade();
   });
   document.getElementById("operacaoRotatividadeAtualizarBtn")?.addEventListener("click", () => {
-    void portalEnsureLocacoesParaRelatoriosOperacao({ force: true }).finally(() => {
-      renderOperacaoRelatorioRotatividade();
-    });
+    renderOperacaoRelatorioRotatividade();
   });
   ["operacaoRotatividadeInicio", "operacaoRotatividadeFim"].forEach((id) => {
     const inp = document.getElementById(id);
@@ -33457,7 +32899,7 @@
     if (typeof window.bindDateMasksInContainer === "function") {
       window.bindDateMasksInContainer(pane);
     }
-    void portalEnsureLocacoesParaRelatoriosOperacao({ force: true }).finally(() => {
+    void portalEnsureLocacoesFromCloud({ force: false }).finally(() => {
       renderOperacaoRelatorioInatividade();
     });
     renderOperacaoRelatorioInatividade();
@@ -33468,9 +32910,7 @@
     openOperacaoRelatorioInatividade();
   });
   document.getElementById("operacaoInatividadeAtualizarBtn")?.addEventListener("click", () => {
-    void portalEnsureLocacoesParaRelatoriosOperacao({ force: true }).finally(() => {
-      renderOperacaoRelatorioInatividade();
-    });
+    renderOperacaoRelatorioInatividade();
   });
   ["operacaoInatividadeInicio", "operacaoInatividadeFim"].forEach((id) => {
     const inp = document.getElementById(id);
@@ -34080,23 +33520,13 @@
     ) {
       return;
     }
-    void (async () => {
-      if (msg) msg.textContent = "A apagar na nuvem…";
-      const nuvem = await portalConfirmarApagarPagamentoNoServidor(proto, row);
-      if (!nuvem.ok) {
-        if (msg) msg.textContent = nuvem.msg || "A nuvem não confirmou o apagar. Nada foi removido.";
-        return;
-      }
-      if (apagarPortalLancamentoAluguelPorIndice(digits, proto, indice)) {
-        const loc2 = collectPortalLocacoesComProtocoloByCpf(digits).find(
-          (l) => normPortalNumeroContrato(l.numeroContrato) === proto
-        );
-        if (loc2) applyOperacaoLancamentoAluguelFromLoc(loc2);
-        if (msg) msg.textContent = "Pagamento removido. Totais atualizados.";
-      } else if (msg) {
-        msg.textContent = "Removido na nuvem, mas a lista local não atualizou — recarregue o contrato.";
-      }
-    })();
+    if (apagarPortalLancamentoAluguelPorIndice(digits, proto, indice)) {
+      const loc2 = collectPortalLocacoesComProtocoloByCpf(digits).find(
+        (l) => normPortalNumeroContrato(l.numeroContrato) === proto
+      );
+      if (loc2) applyOperacaoLancamentoAluguelFromLoc(loc2);
+      if (msg) msg.textContent = "Pagamento removido. Totais atualizados.";
+    } else if (msg) msg.textContent = "Não foi possível apagar o pagamento.";
   });
 
   document.getElementById("operacaoLancAluguelDataPagamento")?.addEventListener("input", () => {

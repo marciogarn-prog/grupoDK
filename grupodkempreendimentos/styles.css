@@ -4751,6 +4751,38 @@ body.portal-body--admin-ceo {
   margin-bottom: 0.65rem;
 }
 
+.portal-rede-interna-status {
+  margin: 0 0 0.65rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: 0.45rem;
+  border: 1px solid rgba(250, 204, 21, 0.35);
+  background: rgba(69, 26, 3, 0.35);
+  color: #fde68a;
+  font-size: 0.92rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.portal-rede-interna-status--ok {
+  border-color: rgba(74, 222, 128, 0.45);
+  background: rgba(20, 83, 45, 0.35);
+  color: #bbf7d0;
+}
+
+.portal-rede-interna-status--fail {
+  border-color: rgba(248, 113, 113, 0.45);
+  background: rgba(127, 29, 29, 0.25);
+  color: #fecaca;
+}
+
+.portal-rede-interna-status.hidden {
+  display: none;
+}
+
+body.dk-modo-rede-interna #btn-dk-backup-email {
+  display: none !important;
+}
+
 .portal-cloud-supabase-status {
   margin: 0 0 0.65rem;
   padding: 0.55rem 0.75rem;

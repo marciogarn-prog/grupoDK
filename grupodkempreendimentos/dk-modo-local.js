@@ -20,6 +20,17 @@
     }
     w.DK_MODO_LOCAL = true;
     try {
+      w.document.documentElement.classList.add("dk-modo-rede-interna");
+      if (w.document.body) w.document.body.classList.add("dk-modo-rede-interna");
+      else {
+        w.document.addEventListener("DOMContentLoaded", function () {
+          w.document.body.classList.add("dk-modo-rede-interna");
+        });
+      }
+    } catch (eBody) {
+      /* ignore */
+    }
+    try {
       w.localStorage.setItem("dk_modo_local", "1");
     } catch (e2) {
       /* ignore */
