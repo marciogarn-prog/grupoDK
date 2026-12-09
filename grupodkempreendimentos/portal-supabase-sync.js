@@ -6,9 +6,12 @@
  * O browser não fala com o Supabase. Se o Redis falhar, o GET tenta o porteiro.
  */
 (function portalSupabaseSync() {
-  if (window.DK_MODO_LOCAL === true) {
-    console.info("[DK] Modo rede interna: sync com nuvem desligado neste PC (só o servidor sincroniza).");
-    return;
+  const DK_SYNC_LOCAL_SERVER = window.DK_MODO_LOCAL === true;
+  if (DK_SYNC_LOCAL_SERVER) {
+    console.info(
+      "[DK] Modo rede interna: este PC sincroniza só com o servidor local (nuvem fica a cargo do almoxarifado)."
+    );
+    window.__DK_SYNC_LOCAL_SERVER = true;
   }
   const REDUNDANT_SNAPSHOT_API = "dk-cloud-snapshot";
 
@@ -70,6 +73,14 @@
   }
 
   function hasUsableCloudToken() {
+    if (DK_SYNC_LOCAL_SERVER || window.__DK_SYNC_LOCAL_SERVER === true) {
+      try {
+        window.DK_CLOUD_AUTHENTICATED = true;
+      } catch {
+        /* ignore */
+      }
+      return true;
+    }
     let token = "";
     try {
       if (typeof window.__DK_portalApiTokenGet === "function") {

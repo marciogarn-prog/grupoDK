@@ -8,10 +8,34 @@ const http = require("http");
 const fs = require("fs");
 const path = require("path");
 const { appKeyFromPath, applyAppHtmlIdentity } = require("./lib/dk-app-html-identity.cjs");
+const localSnapshot = require("./lib/dk-local-snapshot-store.cjs");
+const localPortalAuth = require("./lib/dk-local-portal-auth.cjs");
 
 const PORT = Number(process.env.PORT) || 3000;
 const ROOT = __dirname;
 const LOCAL_CLIENTES_SYNC_FILE = path.join(ROOT, ".dk-clientes-sync.json");
+
+function loadEnvFile(filePath) {
+  try {
+    if (!fs.existsSync(filePath)) return;
+    const text = fs.readFileSync(filePath, "utf8");
+    for (const raw of text.split(/\r?\n/)) {
+      const line = raw.trim();
+      if (!line || line.startsWith("#") || !line.includes("=")) continue;
+      const i = line.indexOf("=");
+      const k = line.slice(0, i).trim();
+      let v = line.slice(i + 1).trim();
+      if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
+        v = v.slice(1, -1);
+      }
+      if (k && process.env[k] == null) process.env[k] = v;
+    }
+  } catch {
+    /* ignore */
+  }
+}
+loadEnvFile("C:\\DK-SERVER\\dk-local.env");
+loadEnvFile(path.join(ROOT, ".env.local"));
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -99,6 +123,61 @@ function sendPortalIndex(res, pathname) {
 
 const server = http.createServer((req, res) => {
   const pathname = toPathname(req.url);
+
+  // Login local (equipa/cliente) — autentica contra o snapshot do servidor.
+  if (pathname === "/api/dk-portal-auth") {
+    if (req.method === "OPTIONS") {
+      localPortalAuth.handleOptions(res);
+      return;
+    }
+    if (req.method === "POST") {
+      readJsonBody(req, (err, body) => {
+        if (err) {
+          res.writeHead(400, { "Content-Type": "application/json; charset=utf-8" });
+          res.end(JSON.stringify({ ok: false, reason: "invalid_json" }));
+          return;
+        }
+        localPortalAuth.handlePost(res, body || {});
+      });
+      return;
+    }
+    res.writeHead(405, { "Content-Type": "application/json; charset=utf-8" });
+    res.end(JSON.stringify({ ok: false, reason: "method" }));
+    return;
+  }
+
+  // Snapshot da rede interna — mesmos paths da nuvem, dados só no servidor local.
+  if (pathname === "/api/dk-cloud-snapshot") {
+    if (req.method === "OPTIONS") {
+      localSnapshot.handleOptions(res);
+      return;
+    }
+    if (req.method === "GET") {
+      let query = {};
+      try {
+        query = Object.fromEntries(new URL(req.url, "http://localhost").searchParams.entries());
+      } catch {
+        query = {};
+      }
+      localSnapshot.handleGet(res, query);
+      return;
+    }
+    if (req.method === "POST") {
+      readJsonBody(req, (err, body) => {
+        if (err) {
+          const code = String(err.message || "") === "payload_too_large" ? 413 : 400;
+          res.writeHead(code, { "Content-Type": "application/json; charset=utf-8" });
+          res.end(JSON.stringify({ ok: false, success: false, error: String(err.message || "invalid_request") }));
+          return;
+        }
+        localSnapshot.handlePost(req, res, body || {});
+      });
+      return;
+    }
+    res.writeHead(405, { "Content-Type": "application/json; charset=utf-8" });
+    res.end(JSON.stringify({ ok: false, error: "method_not_allowed" }));
+    return;
+  }
 
   // API local de sincronização: unifica cadastro entre navegadores no localhost.
   if (pathname === "/api/cadastro-clientes") {
