@@ -4956,7 +4956,18 @@
         return;
       }
       const funcionario = auth.funcionario;
-      if (typeof window.__DK_markCloudLocalOnly === "function") {
+      if (window.DK_MODO_LOCAL === true) {
+        if (typeof window.__DK_markCloudLocalOnly === "function") {
+          window.__DK_markCloudLocalOnly();
+        }
+        if (typeof window.__DK_resumeCloudSyncAfterRemoteLogin === "function") {
+          try {
+            window.__DK_resumeCloudSyncAfterRemoteLogin();
+          } catch {
+            /* ignore */
+          }
+        }
+      } else if (typeof window.__DK_markCloudLocalOnly === "function") {
         window.__DK_markCloudLocalOnly();
       }
       if (funcionario.role === "operacao" && funcionario.mustChangePassword) {
@@ -4976,6 +4987,14 @@
       }
       if (portalFuncionarioEhCeo(funcionario)) {
         portalFecharLoginNoSite();
+        if (window.DK_MODO_LOCAL === true) {
+          currentUnit = "locadora";
+          if (loginUnit) loginUnit.value = "locadora";
+          showView("unit");
+          setPortalHash("locadora/empresa");
+          finalizarLoginEquipaPortal(funcionario);
+          return;
+        }
         finalizarLoginEquipaPortal(funcionario);
         portalAbrirEscolhaUnidadesCeo();
         return;
