@@ -67,7 +67,7 @@ function readJsonBody(req, cb) {
   let body = "";
   req.on("data", (chunk) => {
     body += String(chunk || "");
-    if (body.length > 8 * 1024 * 1024) {
+    if (body.length > 32 * 1024 * 1024) {
       cb(new Error("payload_too_large"));
       req.destroy();
     }
@@ -445,6 +445,63 @@ const server = http.createServer((req, res) => {
   }
   if (pathname === "/api/cadastro-funcionarios") {
     handleCadastroLista(res, req, "dk_funcionarios_access");
+    return;
+  }
+  if (pathname === "/api/cadastro-manutencoes-rapidas") {
+    handleCadastroLista(res, req, "dk_manutencoes_rapidas_v1");
+    return;
+  }
+  if (pathname === "/api/cadastro-financeiro-ceo") {
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-DK-Portal-Token");
+    res.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
+    res.setHeader("Cache-Control", "no-store");
+    if (req.method === "OPTIONS") {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+    if (req.method === "GET") {
+      try {
+        const store = localSnapshot.readStore();
+        const p = store && store.payload && typeof store.payload === "object" ? store.payload : {};
+        const data = {
+          dk_financeiro_ceo_despesas_v1: Array.isArray(p.dk_financeiro_ceo_despesas_v1)
+            ? p.dk_financeiro_ceo_despesas_v1
+            : [],
+          dk_financeiro_ceo_situacao_pag_v1: Array.isArray(p.dk_financeiro_ceo_situacao_pag_v1)
+            ? p.dk_financeiro_ceo_situacao_pag_v1
+            : [],
+          dk_financeiro_ceo_fontes_v1: Array.isArray(p.dk_financeiro_ceo_fontes_v1)
+            ? p.dk_financeiro_ceo_fontes_v1
+            : [],
+          dk_financeiro_ceo_cartoes_v1: Array.isArray(p.dk_financeiro_ceo_cartoes_v1)
+            ? p.dk_financeiro_ceo_cartoes_v1
+            : [],
+          dk_financeiro_despesas_v1: Array.isArray(p.dk_financeiro_despesas_v1)
+            ? p.dk_financeiro_despesas_v1
+            : [],
+        };
+        res.writeHead(200);
+        res.end(
+          JSON.stringify({
+            ok: true,
+            success: true,
+            local: true,
+            source: "servidor_local",
+            data,
+            vazio: false,
+          })
+        );
+      } catch (e) {
+        res.writeHead(500);
+        res.end(JSON.stringify({ ok: false, reason: String(e && e.message ? e.message : e) }));
+      }
+      return;
+    }
+    res.writeHead(405);
+    res.end(JSON.stringify({ ok: false, reason: "method" }));
     return;
   }
 

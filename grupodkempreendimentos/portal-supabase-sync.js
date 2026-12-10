@@ -143,20 +143,34 @@
     const el = document.getElementById("dk-cloud-oficial-agora");
     const textEl = document.getElementById("dk-backup-last-info-text");
     const panel = document.getElementById("dk-backup-last-info");
-    const servidor = String(window.DK_SERVIDOR_LOCAL || "http://192.168.1.107:3000").replace(/\/$/, "");
+    const dataServer = "http://192.168.1.107:3000";
+    /* Preferir /api relativo (launcher faz proxy). Fallback directo ao almoxarifado. */
+    const metaUrls = [
+      "/api/dk-cloud-snapshot?meta=1&nocache=" + Date.now(),
+      dataServer + "/api/dk-cloud-snapshot?meta=1&nocache=" + Date.now(),
+    ];
     if (box) {
       box.classList.remove("hidden");
       box.textContent = "A verificar ligação ao servidor…";
     }
     try {
-      const r = await fetch(servidor + "/api/dk-cloud-snapshot?meta=1&nocache=" + Date.now(), {
-        method: "GET",
-        headers: { Accept: "application/json" },
-      });
-      const data = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error("http_" + r.status);
+      let r = null;
+      let data = {};
+      let lastErr = null;
+      for (const url of metaUrls) {
+        try {
+          r = await fetch(url, { method: "GET", headers: { Accept: "application/json" }, cache: "no-store" });
+          data = await r.json().catch(() => ({}));
+          if (r.ok) break;
+          lastErr = new Error("http_" + r.status);
+        } catch (eFetch) {
+          lastErr = eFetch;
+          r = null;
+        }
+      }
+      if (!r || !r.ok) throw lastErr || new Error("servidor_indisponivel");
       const rev = data && (data.updated_at || data.revision);
-      const okMsg = "REDE INTERNA OK · CONECTADO COM SUCESSO AO SERVIDOR (" + servidor.replace(/^https?:\/\//, "") + ")";
+      const okMsg = "REDE INTERNA OK · CONECTADO COM SUCESSO AO SERVIDOR (192.168.1.107:3000)";
       if (box) {
         box.textContent = okMsg;
         box.classList.add("portal-rede-interna-status--ok");
@@ -3037,11 +3051,40 @@
     }
   }
 
-  /** Copia as locações da nuvem oficial para este PC e avisa a pesquisa. */
+  /** Copia as locações oficiais para este PC e avisa a pesquisa. */
   function reporLocacoesOficiaisAgora() {
     if (window.__DK_LOCACAO_PG === true) return Promise.resolve({ ok: true, fonte: "dk_locacao" });
     if (reporLocacoesOficiaisFlight) return reporLocacoesOficiaisFlight;
     reporLocacoesOficiaisFlight = (async () => {
+      /* Rede interna: lista leve do servidor local — nunca Redis/Supabase. */
+      if (DK_SYNC_LOCAL_SERVER || window.DK_MODO_LOCAL === true) {
+        const res = await fetchWithCloudTimeout(
+          `/api/cadastro-locacoes?nocache=${Date.now()}`,
+          { method: "GET", headers: dkCloudGetHeaders(), cache: "no-store" },
+          90000
+        );
+        const data = await res.json().catch(() => ({}));
+        const arr = res.ok && Array.isArray(data.data) ? data.data : null;
+        if (!arr || !arr.length) {
+          recusarLocacoesSemNuvem();
+          return { ok: false, reason: "sem_locacoes", source: "servidor_local" };
+        }
+        marcarLocacoesConfirmadasNaNuvem(arr);
+        const n = gravarLocacoesOficiaisNoPc(arr);
+        try {
+          window.dispatchEvent(new CustomEvent("dk-locacoes-synced"));
+        } catch {
+          /* ignore */
+        }
+        if (typeof window.__DK_portalRefreshOperacaoLocal === "function") {
+          try {
+            window.__DK_portalRefreshOperacaoLocal();
+          } catch {
+            /* ignore */
+          }
+        }
+        return { ok: true, locacoes: n, source: "servidor_local" };
+      }
       const gate = await awaitAutoCloudPushConfirmed();
       if (!gate.ok) return { ok: false, reason: gate.reason || "push_failed" };
       const row = await fetchRedisSnapshotFresh();
@@ -3501,7 +3544,7 @@
    */
   async function hydrateCadastrosRedeInterna(opts) {
     const headers = dkCloudGetHeaders();
-    const timeoutMs = 90000;
+    const timeoutMs = 120000;
     const statusFn = opts && typeof opts.onStatus === "function" ? opts.onStatus : null;
     const say = (t) => {
       try {
@@ -3549,31 +3592,121 @@
       saveList(keys, data.data);
       return data.data.length;
     };
+    const countKey = (payload, key) => (Array.isArray(payload && payload[key]) ? payload[key].length : 0);
     try {
-      say("A sincronizar o banco com o servidor…");
-      const clientes = await pullLista(
-        "cadastro-clientes",
-        ["dk_clientes_cadastro", "dk_portal_clientes_cadastro"],
-        "clientes"
-      );
-      const veiculos = await pullLista(
-        "cadastro-veiculos",
-        ["dk_veiculos_cadastro", "dk_portal_veiculos_cadastro"],
-        "veículos"
-      );
-      const locacoes = await pullLista("cadastro-locacoes", ["dk_locacoes_cadastro"], "locações");
+      /* Espelho completo: o servidor local já tem a cópia oficial — o APP tem de
+         aplicar o snapshot inteiro (não só 4 listas), senão manutenção/financeiro
+         /checklist ficam vazios offline. */
+      say("A sincronizar o banco completo com o servidor…");
+      let appliedFull = false;
+      let revision = "";
+      let clientes = 0;
+      let veiculos = 0;
+      let locacoes = 0;
       let funcionarios = 0;
+      let manutencoes = 0;
+      let manutencoesRapidas = 0;
+      let finDespesas = 0;
+      let finSituacao = 0;
       try {
-        funcionarios = await pullLista(
-          "cadastro-funcionarios",
-          ["dk_funcionarios_access"],
-          "funcionários"
+        const resSnap = await fetchWithCloudTimeout(
+          `/api/dk-cloud-snapshot?nocache=${Date.now()}`,
+          { method: "GET", headers, cache: "no-store" },
+          timeoutMs
         );
-      } catch (eFunc) {
-        console.warn("[DK rede interna] funcionarios", eFunc);
+        const snap = await resSnap.json().catch(() => ({}));
+        const payload = snap && snap.payload && typeof snap.payload === "object" ? snap.payload : null;
+        if (resSnap.ok && payload && isMeaningfulCloudPayload(payload)) {
+          say("A gravar o espelho completo neste PC…");
+          const prevPg = window.__DK_LOCACAO_PG;
+          const prevSuppress = window.__DK_suppressPortalCadastroPush;
+          window.__DK_suppressPortalCadastroPush = true;
+          /* Rede interna: a fonte é o snapshot do servidor, não o PostgreSQL remoto. */
+          try {
+            window.__DK_LOCACAO_PG = false;
+            applyPayloadToLocalStorage(payload, { replace: true, lightSanitize: false });
+          } finally {
+            window.__DK_LOCACAO_PG = prevPg;
+            window.__DK_suppressPortalCadastroPush = prevSuppress;
+          }
+          appliedFull = true;
+          revision = String(snap.updated_at || snap.revision || "");
+          clientes = countKey(payload, "dk_clientes_cadastro");
+          veiculos = countKey(payload, "dk_veiculos_cadastro");
+          locacoes = countKey(payload, "dk_locacoes_cadastro");
+          funcionarios = countKey(payload, "dk_funcionarios_access");
+          manutencoes = countKey(payload, "dk_manutencoes_cadastro");
+          manutencoesRapidas = countKey(payload, "dk_manutencoes_rapidas_v1");
+          finDespesas = countKey(payload, "dk_financeiro_ceo_despesas_v1");
+          finSituacao = countKey(payload, "dk_financeiro_ceo_situacao_pag_v1");
+        }
+      } catch (eSnap) {
+        console.warn("[DK rede interna] snapshot completo", eSnap);
       }
-      const meta = await lerMetaServidorLocal();
-      const revision = meta && meta.revision ? String(meta.revision) : "";
+
+      if (!appliedFull) {
+        say("Snapshot completo indisponível — a baixar listas essenciais…");
+        clientes = await pullLista(
+          "cadastro-clientes",
+          ["dk_clientes_cadastro", "dk_portal_clientes_cadastro"],
+          "clientes"
+        );
+        veiculos = await pullLista(
+          "cadastro-veiculos",
+          ["dk_veiculos_cadastro", "dk_portal_veiculos_cadastro"],
+          "veículos"
+        );
+        locacoes = await pullLista("cadastro-locacoes", ["dk_locacoes_cadastro"], "locações");
+        try {
+          funcionarios = await pullLista(
+            "cadastro-funcionarios",
+            ["dk_funcionarios_access"],
+            "funcionários"
+          );
+        } catch (eFunc) {
+          console.warn("[DK rede interna] funcionarios", eFunc);
+        }
+        try {
+          manutencoesRapidas = await pullLista(
+            "cadastro-manutencoes-rapidas",
+            ["dk_manutencoes_rapidas_v1"],
+            "manutenções"
+          );
+        } catch (eMan) {
+          console.warn("[DK rede interna] manutencoes", eMan);
+        }
+        try {
+          const resFin = await fetchWithCloudTimeout(
+            `/api/cadastro-financeiro-ceo?nocache=${Date.now()}`,
+            { method: "GET", headers, cache: "no-store" },
+            timeoutMs
+          );
+          const fin = await resFin.json().catch(() => ({}));
+          const bundle = fin && fin.data && typeof fin.data === "object" ? fin.data : null;
+          if (resFin.ok && bundle) {
+            const prev = window.__DK_suppressPortalCadastroPush;
+            window.__DK_suppressPortalCadastroPush = true;
+            try {
+              applyPayloadToLocalStorage(bundle, { replace: true, lightSanitize: false });
+            } finally {
+              window.__DK_suppressPortalCadastroPush = prev;
+            }
+            finDespesas = countKey(bundle, "dk_financeiro_ceo_despesas_v1");
+            finSituacao = countKey(bundle, "dk_financeiro_ceo_situacao_pag_v1");
+          }
+        } catch (eFin) {
+          console.warn("[DK rede interna] financeiro", eFin);
+        }
+        const meta = await lerMetaServidorLocal();
+        revision = meta && meta.revision ? String(meta.revision) : "";
+      }
+
+      try {
+        const locs = lerListaLocalCadastro("dk_locacoes_cadastro");
+        if (locs.length) marcarLocacoesConfirmadasNaNuvem(locs);
+      } catch {
+        /* ignore */
+      }
       if (revision) gravarRevisaoPagamentosLocal(revision);
       try {
         window.dispatchEvent(new CustomEvent("dk-locacoes-synced"));
@@ -3591,14 +3724,25 @@
       } catch {
         /* ignore */
       }
+      say(
+        `Servidor espelhado · ${clientes} clientes · ${veiculos} veículos · ${locacoes} locações` +
+          (finDespesas ? ` · ${finDespesas} despesas` : "") +
+          (manutencoesRapidas ? ` · ${manutencoesRapidas} manutenções` : "") +
+          "."
+      );
       return {
         ok: true,
         applied: true,
+        fullSnapshot: appliedFull,
         source: "servidor_local",
         clientes,
         veiculos,
         locacoes,
         funcionarios,
+        manutencoes,
+        manutencoesRapidas,
+        finDespesas,
+        finSituacao,
         revision,
         force: Boolean(opts && opts.force),
       };
@@ -6727,6 +6871,15 @@
     if (recusarOpcaoNuvemSeNaoAdmin()) return;
     clearTimeout(cloudPushTimer);
     cloudPushTimer = null;
+    /* Rede interna: o botão «Guardar no servidor» NUNCA vai à nuvem. */
+    if (DK_SYNC_LOCAL_SERVER || window.DK_MODO_LOCAL === true) {
+      setMsg("A guardar no servidor local…", "muted");
+      const rLocal = await pushCadastrosRedeInterna({ force: true, manual: true });
+      if (!rLocal || rLocal.ok === false) {
+        setMsg("Falha ao guardar no servidor local. Verifique a rede DK.", null);
+      }
+      return;
+    }
     setMsg("A enviar para a nuvem…", "muted");
     const r = await runTrackedCloudPush(() => upsertSnapshotRow(true));
     if (!r || !r.ok) return;
@@ -7137,6 +7290,47 @@
 
   async function pullSnapshot() {
     if (recusarOpcaoNuvemSeNaoAdmin()) return;
+    /* Rede interna: o botão «Carregar do servidor» NUNCA consulta Supabase/Redis. */
+    if (DK_SYNC_LOCAL_SERVER || window.DK_MODO_LOCAL === true) {
+      if (
+        !window.confirm(
+          "Isto substitui os cadastros deste PC pelos dados do servidor local (192.168.1.107). Continuar?"
+        )
+      ) {
+        return;
+      }
+      setMsg("A carregar cadastros do servidor local…", "muted");
+      const snap = await hydrateCadastrosRedeInterna({
+        force: true,
+        onStatus: (t) => setMsg(String(t || ""), "muted"),
+      });
+      if (!snap || snap.ok === false) {
+        setMsg("Falha ao carregar do servidor local. Verifique a rede DK.", null);
+        return;
+      }
+      const cli = Number(snap.clientes || 0);
+      const vei = Number(snap.veiculos || 0);
+      const loc = Number(snap.locacoes || 0);
+      if (cli < 1 && vei < 1) {
+        setMsg("Servidor local sem cadastros úteis neste momento.", null);
+        return;
+      }
+      try {
+        sessionStorage.removeItem(DK_CLOUD_RELOAD_GUARD_KEY);
+      } catch {
+        /* ignore */
+      }
+      setMsg(
+        `Carregado do servidor · ${cli} clientes · ${vei} veículos · ${loc} locações. A página vai recarregar.`,
+        "ok"
+      );
+      try {
+        window.location.reload();
+      } catch {
+        /* ignore */
+      }
+      return;
+    }
     if (
       !window.confirm(
         "Isto substitui os dados deste navegador pelos dados guardados na nuvem. Continuar?"
