@@ -16,7 +16,9 @@
     } catch (e) {
       stored = "";
     }
-    var ativo = q === "local" || q === "1" || stored === "1";
+    var path = String(w.location.pathname || "").toLowerCase();
+    var isAppLocal = path.indexOf("app-local") >= 0;
+    var ativo = q === "local" || q === "1" || stored === "1" || isAppLocal;
     if (!ativo) {
       w.DK_MODO_LOCAL = false;
       return;
@@ -33,67 +35,127 @@
     } catch (eBody) {
       /* ignore */
     }
-    /* Não descarregar fotos do site público (hero ~MB): o app de rede só usa a área da equipa. */
+
+    /* CSS imediato: zero imagens / home pública / marketing. */
     try {
-      function dkStripMarketingMedia(root) {
-        var scope = root && root.querySelectorAll ? root : w.document;
-        if (!scope || !scope.querySelectorAll) return;
-        var nodes = [];
-        if (root && root.nodeType === 1) {
-          if (root.matches && (root.matches("#view-home img, #view-home source, .site-publico__hero img, .site-publico__hero source, .site-hero-lado img") || /view-home|site-publico/.test(String(root.id || "") + String(root.className || "")))) {
-            if (root.tagName === "IMG" || root.tagName === "SOURCE") nodes.push(root);
-          }
-          if (root.querySelectorAll) {
-            root.querySelectorAll("#view-home img, #view-home source, .site-publico__hero img, .site-publico__hero source, .site-hero-lado img, .site-publico img").forEach(function (el) {
-              nodes.push(el);
-            });
-          }
-        } else {
-          scope.querySelectorAll("#view-home img, #view-home source, .site-publico__hero img, .site-publico__hero source, .site-hero-lado img").forEach(function (el) {
-            nodes.push(el);
-          });
-        }
-        nodes.forEach(function (el) {
+      var st = w.document.createElement("style");
+      st.id = "dk-modo-local-critical";
+      st.textContent =
+        "html.dk-modo-rede-interna #view-site," +
+        "html.dk-modo-rede-interna #view-home," +
+        "html.dk-modo-rede-interna [class*=\"site-publico\"]," +
+        "html.dk-modo-rede-interna .site-publico__hero," +
+        "html.dk-modo-rede-interna .site-hero-lado," +
+        "html.dk-modo-rede-interna .site-publico__fundo," +
+        "html.dk-modo-rede-interna .site-publico__topo," +
+        "html.dk-modo-rede-interna .site-publico__instalador," +
+        "html.dk-modo-rede-interna img," +
+        "html.dk-modo-rede-interna picture," +
+        "html.dk-modo-rede-interna video," +
+        "html.dk-modo-rede-interna source{display:none!important;visibility:hidden!important;pointer-events:none!important;content-visibility:hidden!important}" +
+        "html.dk-modo-rede-interna body{background:#0a0a0a!important}" +
+        "html.dk-modo-rede-interna #portalNuvemOfflineModal," +
+        "html.dk-modo-rede-interna #portalLocacoesIntegridadeAlerta," +
+        "html.dk-modo-rede-interna #portalLocacoesIntegridadeModal{display:none!important;visibility:hidden!important}";
+      (w.document.head || w.document.documentElement).appendChild(st);
+    } catch (eCss) {
+      /* ignore */
+    }
+
+    /* Não descarregar fotos: remove src assim que o HTML chega. */
+    try {
+      function dkKillMedia(el) {
+        if (!el || el.nodeType !== 1) return;
+        var tag = String(el.tagName || "").toUpperCase();
+        if (tag === "IMG" || tag === "SOURCE" || tag === "VIDEO" || tag === "IFRAME") {
           try {
+            el.removeAttribute("src");
             el.removeAttribute("srcset");
-            el.removeAttribute("sizes");
-            if (el.tagName === "IMG") {
-              el.setAttribute("loading", "lazy");
-              el.setAttribute("decoding", "async");
-              el.setAttribute("fetchpriority", "low");
-              if (el.getAttribute("src") && !/^data:/i.test(el.getAttribute("src"))) {
-                el.setAttribute("data-dk-skipped-src", el.getAttribute("src"));
-                el.removeAttribute("src");
-              }
-            } else if (el.tagName === "SOURCE") {
-              if (el.getAttribute("srcset")) el.setAttribute("data-dk-skipped-srcset", el.getAttribute("srcset"));
-              el.removeAttribute("srcset");
-            }
-          } catch (eStrip) {
+            el.removeAttribute("data-src");
+            if (tag === "IMG") el.setAttribute("src", "data:,");
+          } catch (eK) {
             /* ignore */
           }
-        });
+        }
+        if (el.querySelectorAll) {
+          el.querySelectorAll("img,source,video,iframe,picture").forEach(function (n) {
+            dkKillMedia(n);
+          });
+        }
       }
       var mo = new MutationObserver(function (muts) {
         for (var i = 0; i < muts.length; i++) {
           var m = muts[i];
-          for (var j = 0; j < m.addedNodes.length; j++) {
-            dkStripMarketingMedia(m.addedNodes[j]);
-          }
+          for (var j = 0; j < m.addedNodes.length; j++) dkKillMedia(m.addedNodes[j]);
         }
       });
       mo.observe(w.document.documentElement, { childList: true, subtree: true });
       w.document.addEventListener("DOMContentLoaded", function () {
-        dkStripMarketingMedia(w.document);
+        dkKillMedia(w.document);
         try {
-          mo.disconnect();
-        } catch (eMo) {
+          var vs = w.document.getElementById("view-site");
+          var vh = w.document.getElementById("view-home");
+          if (vs) {
+            vs.classList.remove("view--active");
+            vs.setAttribute("aria-hidden", "true");
+            vs.style.display = "none";
+          }
+          if (vh) {
+            vh.classList.remove("view--active");
+            vh.setAttribute("aria-hidden", "true");
+            vh.style.display = "none";
+          }
+          var vu = w.document.getElementById("view-unit") || w.document.getElementById("view-unidade-empresa");
+          if (vu) {
+            vu.classList.add("view--active");
+            vu.setAttribute("aria-hidden", "false");
+          }
+        } catch (eView) {
           /* ignore */
         }
       });
     } catch (eMedia) {
       /* ignore */
     }
+
+    /* Bloqueia scripts que puxam internet (Supabase CDN / esm.sh). */
+    try {
+      w.__DK_SUPABASE_CLIENT__ = null;
+      w.__DK_SUPABASE_CONFIGURED__ = false;
+      w.__DK_criarClienteRealtime = function () {
+        return null;
+      };
+      var moScr = new MutationObserver(function (muts) {
+        for (var i = 0; i < muts.length; i++) {
+          var nodes = muts[i].addedNodes;
+          for (var j = 0; j < nodes.length; j++) {
+            var n = nodes[j];
+            if (!n || n.tagName !== "SCRIPT") continue;
+            var src = String(n.getAttribute("src") || "");
+            var low = src.toLowerCase();
+            if (
+              low.indexOf("supabase-init") >= 0 ||
+              low.indexOf("esm.sh") >= 0 ||
+              low.indexOf("supabase.co") >= 0 ||
+              low.indexOf("googleapis") >= 0 ||
+              low.indexOf("gstatic") >= 0
+            ) {
+              n.type = "text/plain";
+              n.removeAttribute("src");
+              try {
+                n.textContent = "";
+              } catch (eT) {
+                /* ignore */
+              }
+            }
+          }
+        }
+      });
+      moScr.observe(w.document.documentElement, { childList: true, subtree: true });
+    } catch (eScr) {
+      /* ignore */
+    }
+
     try {
       w.localStorage.setItem("dk_modo_local", "1");
     } catch (e2) {
@@ -134,24 +196,13 @@
       try {
         var u = new URL(absUrl, w.location.href);
         if (hostPermitido(u.hostname)) return false;
-        var h = String(u.hostname || "").toLowerCase();
-        if (
-          h.indexOf("supabase.co") >= 0 ||
-          h.indexOf("upstash.io") >= 0 ||
-          h.indexOf("vercel.app") >= 0 ||
-          h.indexOf("grupodkempreendimentos.com") >= 0 ||
-          h.indexOf("googleapis.com") >= 0
-        ) {
-          return true;
-        }
-        /* Qualquer outro host fora da LAN = bloqueado no modo local */
         return true;
       } catch (eU) {
         return false;
       }
     }
 
-    /* Gate de rede: fetch só para o servidor local (ou same-origin no almoxarifado). */
+    /* Gate de rede: fetch só para o servidor local. */
     try {
       var fetchNativo = w.fetch.bind(w);
       w.fetch = function dkFetchSomenteServidor(input, init) {
@@ -163,7 +214,6 @@
             console.warn("[DK] Rede interna: bloqueado contacto externo →", raw);
             return Promise.reject(new TypeError("dk_rede_interna_sem_internet"));
           }
-          /* APIs relativas continuam no servidor da página (192.168.1.107) */
         }
         return fetchNativo(input, init);
       };
@@ -171,35 +221,149 @@
       /* ignore */
     }
 
-    /* Se abriu pelo site oficial fora do servidor, redireciona ao servidor local. */
+    /* Bloqueia WebSocket / EventSource externos. */
+    try {
+      if (w.WebSocket) {
+        var WS = w.WebSocket;
+        w.WebSocket = function (url, protocols) {
+          try {
+            if (urlProibidaExterna(String(url || ""))) {
+              throw new TypeError("dk_rede_interna_sem_internet");
+            }
+          } catch (eWs) {
+            if (String(eWs && eWs.message) === "dk_rede_interna_sem_internet") throw eWs;
+          }
+          return protocols !== undefined ? new WS(url, protocols) : new WS(url);
+        };
+        w.WebSocket.prototype = WS.prototype;
+      }
+    } catch (eWS) {
+      /* ignore */
+    }
+
+    /* Se abriu pelo site oficial fora do servidor, redireciona ao login leve local. */
     try {
       var host = String(w.location.hostname || "").toLowerCase();
       if (!hostPermitido(host) && /^https?:/i.test(w.DK_SERVIDOR_LOCAL)) {
-        w.location.replace(w.DK_SERVIDOR_LOCAL + "/?dkModo=local#locadora/empresa");
+        w.location.replace(w.DK_SERVIDOR_LOCAL + "/app-local.html?dkModo=local");
         return;
       }
     } catch (e5) {
       /* ignore */
     }
 
-    /* Não mostrar a home pública — ir direto à Área da equipa / login. */
+    /* Index completo sem sessão → login leve (abre rápido, sem imagens). */
     try {
-      var hash = String(w.location.hash || "").toLowerCase();
-      if (!hash || hash === "#" || hash === "#/" || hash.indexOf("#locadora") !== 0) {
-        if (w.history && typeof w.history.replaceState === "function") {
-          w.history.replaceState(null, "", w.location.pathname + w.location.search + "#locadora/empresa");
-        } else {
-          w.location.hash = "locadora/empresa";
+      if (!isAppLocal) {
+        var temSessao = false;
+        try {
+          var rawS = w.localStorage.getItem("dk_sessao_cliente");
+          if (rawS) {
+            var sj = JSON.parse(rawS);
+            temSessao = Boolean(sj && sj.tipo === "admin" && String(sj.cpf || "").replace(/\D/g, "").length === 11);
+          }
+        } catch (eS) {
+          temSessao = false;
+        }
+        /* Só redireciona a partir da raiz; index.html com sessão partida não pode voltar em loop. */
+        if (!temSessao && (path === "/" || path === "")) {
+          w.location.replace(w.DK_SERVIDOR_LOCAL + "/app-local.html?dkModo=local");
+          return;
+        }
+      }
+    } catch (eLogin) {
+      /* ignore */
+    }
+
+    /* Com sessão: ir à área da equipa. */
+    try {
+      if (!isAppLocal) {
+        var hash = String(w.location.hash || "").toLowerCase();
+        if (!hash || hash === "#" || hash === "#/" || hash.indexOf("#locadora") !== 0) {
+          if (w.history && typeof w.history.replaceState === "function") {
+            w.history.replaceState(null, "", w.location.pathname + w.location.search + "#locadora/empresa");
+          } else {
+            w.location.hash = "locadora/empresa";
+          }
         }
       }
     } catch (e6) {
       try {
-        w.location.hash = "locadora/empresa";
+        if (!isAppLocal) w.location.hash = "locadora/empresa";
       } catch (e7) {
         /* ignore */
       }
     }
-    console.info("[DK] Modo rede interna: app ↔ servidor " + w.DK_SERVIDOR_LOCAL + " (sem internet/nuvem neste PC)");
+    /* Marca visível: versão SEMPRE do almoxarifado (não do disco velho do PC). */
+    try {
+      var nomeSis =
+        String(w.__DK_SISTEMA_NOME__ || "").trim() ||
+        "SISTEMA DK VERSAO " + String(w.__DK_SISTEMA_VERSAO__ || "2.5");
+      var verSis = String(w.__DK_SISTEMA_VERSAO__ || "2.5");
+      function dkAplicarNomeVersao() {
+        try {
+          w.document.title = nomeSis;
+        } catch (eT) {}
+        try {
+          var banner = w.document.getElementById("portalAdminBannerLabel");
+          if (banner) banner.textContent = nomeSis;
+        } catch (eB) {}
+        try {
+          w.document.querySelectorAll(".brand__title").forEach(function (el) {
+            el.textContent = "SISTEMA DK";
+          });
+          w.document.querySelectorAll(".brand__subtitle").forEach(function (el) {
+            el.textContent = "VERSÃO " + verSis;
+          });
+        } catch (eBrand) {}
+        try {
+          var hLogin = w.document.querySelector("#formLogin h1");
+          if (hLogin) hLogin.textContent = nomeSis;
+        } catch (eH) {}
+        try {
+          var box = w.document.getElementById("dkVersaoBox");
+          if (box) box.textContent = nomeSis;
+        } catch (eBox) {}
+      }
+      function dkPuxarVersaoServidor() {
+        var stamp = Date.now();
+        var url = "http://192.168.1.107:3000/dk-versao.json?nocache=" + stamp;
+        return fetch(url, { cache: "no-store", headers: { Accept: "application/json" } })
+          .then(function (r) {
+            return r.json().then(function (j) {
+              if (!r.ok || !j) throw new Error("http");
+              return j;
+            });
+          })
+          .then(function (j) {
+            if (j && j.nome) {
+              nomeSis = String(j.nome);
+              verSis = String(j.versao || verSis);
+              w.__DK_SISTEMA_NOME__ = nomeSis;
+              w.__DK_SISTEMA_VERSAO__ = verSis;
+            }
+            dkAplicarNomeVersao();
+          })
+          .catch(function () {
+            dkAplicarNomeVersao();
+          });
+      }
+      if (w.document.readyState === "loading") {
+        w.document.addEventListener("DOMContentLoaded", function () {
+          dkAplicarNomeVersao();
+          dkPuxarVersaoServidor();
+        });
+      } else {
+        dkAplicarNomeVersao();
+        dkPuxarVersaoServidor();
+      }
+      w.setTimeout(dkAplicarNomeVersao, 800);
+      w.setTimeout(dkAplicarNomeVersao, 2500);
+    } catch (eNome) {
+      /* ignore */
+    }
+
+    console.info("[DK] " + (w.__DK_SISTEMA_NOME__ || "SISTEMA DK") + " — app ↔ servidor " + w.DK_SERVIDOR_LOCAL);
   } catch (err) {
     w.DK_MODO_LOCAL = false;
   }

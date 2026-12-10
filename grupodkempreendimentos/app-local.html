@@ -4,16 +4,21 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0a0a0a">
-  <title>Grupo DK — Rede interna</title>
+  <title>SISTEMA DK VERSAO 2.5</title>
+  <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate">
   <link rel="icon" href="data:,">
   <script>
+    window.__DK_SISTEMA_VERSAO__ = "2.5";
+    window.__DK_SISTEMA_NOME__ = "SISTEMA DK VERSAO 2.5";
+    window.DK_MODO_LOCAL = true;
+    window.DK_SERVIDOR_LOCAL = "http://192.168.1.107:3000";
     try {
       localStorage.setItem("dk_modo_local", "1");
-      localStorage.setItem("dk_servidor_local", location.origin);
+      localStorage.setItem("dk_servidor_local", "http://192.168.1.107:3000");
+      document.title = window.__DK_SISTEMA_NOME__;
     } catch (e) {}
-    window.DK_MODO_LOCAL = true;
-    window.DK_SERVIDOR_LOCAL = location.origin;
   </script>
+  <script src="dk-versao-local.js?v=20261210local25"></script>
   <style>
     html, body {
       margin: 0;
@@ -69,6 +74,34 @@
       outline: 1px solid #ef4444;
       border-color: #ef4444;
     }
+    .senha-wrap {
+      position: relative;
+      margin-top: 0.35rem;
+    }
+    .senha-wrap input {
+      margin-top: 0;
+      padding-right: 2.75rem;
+    }
+    .senha-olho {
+      position: absolute;
+      right: 0.35rem;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 2.1rem;
+      height: 2.1rem;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: #a3a3a3;
+      font-size: 1.15rem;
+      line-height: 1;
+      cursor: pointer;
+    }
+    .senha-olho:hover,
+    .senha-olho[aria-pressed="true"] {
+      color: #fecaca;
+    }
     button {
       width: 100%;
       margin-top: 0.5rem;
@@ -92,11 +125,27 @@
       text-align: center;
     }
     #msg.ok { color: #86efac; }
+    #dkVersaoBox {
+      margin: 0.85rem 0 0;
+      padding: 0.55rem 0.65rem;
+      border: 2px solid #22c55e;
+      background: #052e16;
+      color: #86efac;
+      font-size: 0.9rem;
+      font-weight: 700;
+      text-align: center;
+      letter-spacing: 0.02em;
+    }
+    #dkVersaoBox.dk-versao-erro {
+      border-color: #ef4444;
+      background: #450a0a;
+      color: #fecaca;
+    }
   </style>
 </head>
 <body>
   <form class="box" id="formLogin" autocomplete="on">
-    <h1>Grupo DK</h1>
+    <h1 id="dkLoginTitulo">SISTEMA DK VERSAO 2.5</h1>
     <p class="sub">Rede interna · sem internet</p>
     <label>
       CPF
@@ -104,11 +153,59 @@
     </label>
     <label>
       Senha
-      <input id="senha" name="senha" type="password" autocomplete="current-password" required placeholder="Senha">
+      <span class="senha-wrap">
+        <input id="senha" name="senha" type="password" autocomplete="current-password" required placeholder="Senha">
+        <button type="button" class="senha-olho" id="btnSenhaOlho" aria-label="Mostrar senha" aria-pressed="false" title="Mostrar senha">👁</button>
+      </span>
     </label>
     <button type="submit" id="btn">Entrar</button>
+    <div id="dkVersaoBox" role="status">SISTEMA DK VERSAO 2.5</div>
     <p id="msg" role="status"></p>
   </form>
+  <script>
+    (function () {
+      var box = document.getElementById("dkVersaoBox");
+      var titulo = document.getElementById("dkLoginTitulo");
+      function mostrar(nome, ok) {
+        var n = String(nome || "").trim();
+        if (!n) n = "SISTEMA DK VERSÃO ?";
+        if (box) {
+          box.textContent = n;
+          box.classList.toggle("dk-versao-erro", ok === false);
+        }
+        if (titulo) titulo.textContent = n;
+        try {
+          document.title = n;
+          window.__DK_SISTEMA_NOME__ = n;
+        } catch (e) {}
+      }
+      function tentar(url) {
+        return fetch(url, { cache: "no-store", headers: { Accept: "application/json" } }).then(function (r) {
+          return r.json().then(function (j) {
+            if (!r.ok || !j) throw new Error("http");
+            return j;
+          });
+        });
+      }
+      var stamp = Date.now();
+      /*
+       * SEMPRE o almoxarifado primeiro (192.168.1.107).
+       * O ficheiro local do PC pode ficar velho (2.0) e enganar.
+       */
+      tentar("http://192.168.1.107:3000/dk-versao.json?nocache=" + stamp)
+        .catch(function () {
+          return tentar("/dk-versao.json?nocache=" + stamp);
+        })
+        .then(function (j) {
+          var nome = (j && (j.nome || ("SISTEMA DK VERSÃO " + (j.versao || "")))) || "";
+          if (!nome || nome === "SISTEMA DK VERSÃO ") throw new Error("sem_versao");
+          mostrar(nome, true);
+        })
+        .catch(function () {
+          mostrar("Sem ligação ao servidor (versão)", false);
+        });
+    })();
+  </script>
   <script>
     (function () {
       var TOKEN_KEY = "dk_portal_api_token_v1";
@@ -117,6 +214,20 @@
       var senhaEl = document.getElementById("senha");
       var btn = document.getElementById("btn");
       var msg = document.getElementById("msg");
+      var olhoBtn = document.getElementById("btnSenhaOlho");
+      if (olhoBtn && senhaEl) {
+        olhoBtn.addEventListener("click", function () {
+          var aberto = senhaEl.type === "text";
+          senhaEl.type = aberto ? "password" : "text";
+          olhoBtn.setAttribute("aria-pressed", aberto ? "false" : "true");
+          olhoBtn.setAttribute("aria-label", aberto ? "Mostrar senha" : "Ocultar senha");
+          olhoBtn.title = aberto ? "Mostrar senha" : "Ocultar senha";
+          olhoBtn.textContent = aberto ? "👁" : "🙈";
+          try {
+            senhaEl.focus();
+          } catch (eF) {}
+        });
+      }
 
       function onlyDigits(v) {
         return String(v || "").replace(/\D/g, "");
@@ -293,8 +404,8 @@
             "Banco pronto · " + nCli + " clientes · " + nVei + " veículos · " + nLoc + " locações. A abrir…",
             true
           );
-          /* Sem ?dkModo=local na URL — evita loop com o redirect do servidor. */
-          location.replace("/index.html?dkBoot=1#locadora/empresa");
+          /* Mantém dkModo=local para o index nunca cair no fluxo de nuvem. */
+          location.replace("/index.html?dkModo=local&dkBoot=1#locadora/empresa");
         } catch (e) {
           setMsg("Sem ligação ao servidor local (192.168.1.107). Confira a rede.");
           btn.disabled = false;
@@ -304,7 +415,8 @@
       /* Sempre mostra CPF/senha — sem auto-redirect (evita loop). */
       try {
         localStorage.setItem("dk_modo_local", "1");
-        localStorage.setItem("dk_servidor_local", location.origin);
+        /* Banco = almoxarifado. O launcher (127.0.0.1) só serve código e faz proxy /api. */
+        localStorage.setItem("dk_servidor_local", "http://192.168.1.107:3000");
       } catch (eMode) {}
     })();
   </script>

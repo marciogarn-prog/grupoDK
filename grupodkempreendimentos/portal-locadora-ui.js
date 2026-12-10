@@ -18302,11 +18302,33 @@
         typeof dkPortalCloudFetchHeaders === "function" ? dkPortalCloudFetchHeaders() : {};
       const q = typeof dkPortalCloudChannelQuery === "function" ? dkPortalCloudChannelQuery() : "";
       const sep = q ? (String(q).startsWith("?") ? "&" : "?") : "?";
-      const url = `/api/dk-cloud-snapshot${q || ""}${sep}nocache=${Date.now()}`;
-      const res = await fetch(url, { cache: "no-store", headers });
-      const data = await res.json().catch(() => ({}));
-      const cloudCli = data?.payload?.dk_clientes_cadastro;
-      const cloudLoc = data?.payload?.dk_locacoes_cadastro;
+      let cloudCli = null;
+      let cloudLoc = null;
+      /* Rede interna: listas leves do servidor — nunca o JSON de 7MB. */
+      if (window.DK_MODO_LOCAL === true) {
+        const cliRes = await fetch(`/api/cadastro-clientes?nocache=${Date.now()}`, {
+          cache: "no-store",
+          headers,
+        });
+        const cliJ = await cliRes.json().catch(() => ({}));
+        cloudCli = cliRes.ok && Array.isArray(cliJ?.data) ? cliJ.data : null;
+        try {
+          const locRes = await fetch(`/api/cadastro-locacoes?nocache=${Date.now()}`, {
+            cache: "no-store",
+            headers,
+          });
+          const locJ = await locRes.json().catch(() => ({}));
+          cloudLoc = locRes.ok && Array.isArray(locJ?.data) ? locJ.data : null;
+        } catch {
+          cloudLoc = null;
+        }
+      } else {
+        const url = `/api/dk-cloud-snapshot${q || ""}${sep}nocache=${Date.now()}`;
+        const res = await fetch(url, { cache: "no-store", headers });
+        const data = await res.json().catch(() => ({}));
+        cloudCli = data?.payload?.dk_clientes_cadastro;
+        cloudLoc = data?.payload?.dk_locacoes_cadastro;
+      }
       if (!Array.isArray(cloudCli) || !cloudCli.length) {
         return { ok: false, reason: "sem_clientes_nuvem", total: 0 };
       }
@@ -18606,18 +18628,46 @@
 
   async function portalLerClientesNuvem() {
     const headers = typeof dkPortalCloudFetchHeaders === "function" ? dkPortalCloudFetchHeaders() : {};
-    /* Rede interna: a base é o snapshot do servidor local — nunca nuvem. */
+    /*
+     * Rede interna: NUNCA baixar o snapshot inteiro (~7MB) só para clientes.
+     * Usa /api/cadastro-clientes (lista leve do servidor local).
+     */
     if (window.DK_MODO_LOCAL === true) {
+      const ctrlLocal = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const timerLocal = ctrlLocal
+        ? setTimeout(() => {
+            try {
+              ctrlLocal.abort();
+            } catch {
+              /* ignore */
+            }
+          }, DK_ALINHAR_CLIENTES_TIMEOUT_MS)
+        : null;
       try {
-        const snapUrl = `/api/dk-cloud-snapshot?label=default&nocache=${Date.now()}`;
-        const snapRes = await fetch(snapUrl, { cache: "no-store", headers });
-        const snap = await snapRes.json().catch(() => ({}));
-        const lista = snap?.payload?.dk_clientes_cadastro;
-        if (snapRes.ok && Array.isArray(lista) && lista.length) {
-          return { ok: true, lista, source: "servidor_local" };
+        const urlLocal = `/api/cadastro-clientes?nocache=${Date.now()}`;
+        const resLocal = await fetch(urlLocal, {
+          cache: "no-store",
+          headers,
+          signal: ctrlLocal ? ctrlLocal.signal : undefined,
+        });
+        const dataLocal = await resLocal.json().catch(() => ({}));
+        if (resLocal.ok && Array.isArray(dataLocal?.data)) {
+          return {
+            ok: true,
+            lista: dataLocal.data,
+            source: dataLocal.source || "servidor_local",
+          };
         }
-      } catch {
-        /* cai no cadastro-clientes local */
+        return {
+          ok: false,
+          reason: dataLocal?.reason || "sem_clientes_servidor",
+          lista: [],
+        };
+      } catch (e) {
+        const msg = String(e && e.name === "AbortError" ? "timeout" : e?.message || e || "rede");
+        return { ok: false, reason: msg, lista: [] };
+      } finally {
+        if (timerLocal) clearTimeout(timerLocal);
       }
     }
     const q = typeof dkPortalCloudChannelQuery === "function" ? dkPortalCloudChannelQuery() : "";
@@ -19052,7 +19102,7 @@
       } catch {
         cloud = null;
       }
-      if (!Array.isArray(cloud) || !cloud.length) {
+      if ((!Array.isArray(cloud) || !cloud.length) && window.DK_MODO_LOCAL !== true) {
         const url = `/api/dk-cloud-snapshot${q || ""}${sep}nocache=${Date.now()}`;
         const res = await fetch(url, { cache: "no-store", headers });
         const data = await res.json().catch(() => ({}));
@@ -19114,7 +19164,12 @@
     const btn = document.getElementById(btnId);
     const msg = document.getElementById("operacaoVeiculoInlineMsg");
     if (btn) btn.disabled = true;
-    if (msg) msg.textContent = "A alinhar a frota com a nuvem oficial…";
+    if (msg) {
+      msg.textContent =
+        window.DK_MODO_LOCAL === true
+          ? "A alinhar a frota com o servidor local…"
+          : "A alinhar a frota com a nuvem oficial…";
+    }
     const sync = await portalSincronizarVeiculosCadastroComNuvemOficial();
     const ctx = geral ? getPortalRelatorioVeiculoGeralContext() : getPortalRelatorioVeiculoContext();
     openPortalRelatorioModal(ctx);
@@ -19132,7 +19187,12 @@
     const btn = document.getElementById("operacaoClienteGerarRelatorioBtn");
     const msg = document.getElementById("operacaoClienteInlineMsg");
     if (btn) btn.disabled = true;
-    if (msg) msg.textContent = "A alinhar o cadastro de clientes com a nuvem oficial…";
+    if (msg) {
+      msg.textContent =
+        window.DK_MODO_LOCAL === true
+          ? "A alinhar o cadastro de clientes com o servidor local…"
+          : "A alinhar o cadastro de clientes com a nuvem oficial…";
+    }
     const sync = await portalSincronizarClientesCadastroComNuvemOficial();
     const ctx = getPortalRelatorioClienteContext({ fonteNuvem: Boolean(sync && sync.ok) });
     openPortalRelatorioModal(ctx);
@@ -21604,14 +21664,18 @@
     setOperacaoFormPlaceholderVisible(false);
     showOperacaoLancAluguelSub(sub);
     syncOperacaoCadastroButtons("btn-operacao-lancamento-aluguel");
+    const modoLocal = window.DK_MODO_LOCAL === true;
     const msgNuvem = document.getElementById("operacaoLancAluguelInlineMsg");
     if ((sub === "avulso" || sub === "comprovante") && msgNuvem) {
-      msgNuvem.textContent = "A receber as locações da nuvem oficial...";
+      msgNuvem.textContent = modoLocal
+        ? "A receber as locações do servidor local..."
+        : "A receber as locações da nuvem oficial...";
     }
     const pintarPesquisaLocacoes = (falhou) => {
       if (falhou && msgNuvem) {
-        msgNuvem.textContent =
-          "A nuvem oficial não respondeu. A lista pode estar desatualizada neste computador. Nada deste PC entra na lista sem confirmação da nuvem.";
+        msgNuvem.textContent = modoLocal
+          ? "O servidor local não respondeu. Confirme a rede DK (192.168.1.107)."
+          : "A nuvem oficial não respondeu. A lista pode estar desatualizada neste computador. Nada deste PC entra na lista sem confirmação da nuvem.";
         hideOperacaoLancAluguelDetalhePanels();
         clearOperacaoLancAluguelPesquisaConfirmada();
       } else if (msgNuvem && String(msgNuvem.textContent || "").startsWith("A receber as locações")) {
@@ -28601,6 +28665,7 @@
         pag.removeAttribute("hidden");
         preencherLancAluguelFormSimples();
         refreshOperacaoLancAluguelSaldosHoje();
+        if (typeof renderOperacaoLancAluguelHistorico === "function") renderOperacaoLancAluguelHistorico();
       } else pag.setAttribute("hidden", "");
     }
     const saldos = document.getElementById("operacaoLancAluguelSaldosHojeBox");
@@ -28926,11 +28991,13 @@
     const { locs, fonte } = portalLocacoesBaseParaPesquisa();
     const confirmados = window.__DK_locacoesNuvemProtocolos;
     const pgOficial = fonte === "pg";
+    const modoLocal = window.DK_MODO_LOCAL === true;
     (Array.isArray(locs) ? locs : []).forEach((l) => {
       const proto = normPortalNumeroContrato(l.numeroContrato || "");
       if (!proto) return;
       if (allowPrs && !allowPrs.has(String(proto).replace(/\D/g, ""))) return;
       if (
+        !modoLocal &&
         !pgOficial &&
         confirmados instanceof Set &&
         confirmados.size &&
@@ -29439,7 +29506,8 @@
     refreshOperacaoLancAluguelPesquisaDatalists();
   }
 
-  function aplicarOperacaoLancAluguelPesquisaLinha(cpf, nome, proto, placa) {
+  function aplicarOperacaoLancAluguelPesquisaLinha(cpf, nome, proto, placa, opts) {
+    const o = opts && typeof opts === "object" ? opts : {};
     const inpCpf = document.getElementById("operacaoLancAluguelCpf");
     const inpNome = document.getElementById("operacaoLancAluguelNomeBusca");
     const inpProto = document.getElementById("operacaoLancAluguelProtocoloBusca");
@@ -29457,8 +29525,16 @@
     if (inpNome && nome && nome !== "(sem nome)") inpNome.value = String(nome).trim();
     if (inpProto && proto) inpProto.value = String(proto).trim();
     if (inpPlaca && placa) inpPlaca.value = np(placa);
-    refreshOperacaoLancAluguelPesquisaDatalists();
-    hideOperacaoLancAluguelDetalhePanels();
+    /* Após escolher a linha, fecha a lista — não reabre com o nome ainda no filtro. */
+    refreshOperacaoLancAluguelPesquisaDatalists({
+      hideLista: true,
+      skipCpfLista: true,
+      skipProtoLista: true,
+      semAutopreencher: true,
+    });
+    hideOperacaoLancAluguelCpfLista();
+    hideOperacaoLancAluguelProtoLista();
+    if (o.manterDetalhe !== true) hideOperacaoLancAluguelDetalhePanels();
   }
 
   function resolveOperacaoLancAluguelLocacaoFromPesquisa() {
@@ -29480,6 +29556,7 @@
     const placaWant = np(String(inpPlaca?.value || "").trim());
     if (typeof loadCadastro !== "function" || typeof CAD_LOCACOES_KEY === "undefined") return null;
     const confirmados = window.__DK_locacoesNuvemProtocolos;
+    const modoLocal = window.DK_MODO_LOCAL === true;
     const pgPronta =
       window.__DK_LOCACAO_PG === true &&
       !window.__DK_LOCACAO_PG_ERRO &&
@@ -29489,9 +29566,20 @@
     const locs = baseLocs.filter((l) => {
       const nc = normPortalNumeroContrato(l.numeroContrato);
       if (!nc) return false;
-      if (window.__DK_IS_DEMO_DEPLOY__ === true || (window.__DK_LOCACAO_PG === true && !window.__DK_LOCACAO_PG_ERRO && Array.isArray(window.__DK_locacoesPgCache) && window.__DK_locacoesPgCache.length > 0)) return true;
+      /* Rede interna / demo / PG: o cadastro local (ou cache PG) é a fonte — não exige Set da nuvem. */
+      if (
+        modoLocal ||
+        window.__DK_IS_DEMO_DEPLOY__ === true ||
+        (window.__DK_LOCACAO_PG === true &&
+          !window.__DK_LOCACAO_PG_ERRO &&
+          Array.isArray(window.__DK_locacoesPgCache) &&
+          window.__DK_locacoesPgCache.length > 0)
+      ) {
+        return true;
+      }
       const digNc = String(nc).replace(/\D/g, "");
-      return confirmados instanceof Set && confirmados.has(digNc);
+      if (!(confirmados instanceof Set) || !confirmados.size) return true;
+      return confirmados.has(digNc);
     });
     if (placaWant.length >= 3) {
       const matches = locs.filter((l) => np(String(l.placa || "")).includes(placaWant));
@@ -29596,7 +29684,9 @@
       !window.__DK_LOCACAO_PG_ERRO &&
       Array.isArray(window.__DK_locacoesPgCache) &&
       window.__DK_locacoesPgCache.length > 0;
-    if (window.__DK_IS_DEMO_DEPLOY__ !== true && !pgListaPronta) {
+    const modoLocal = window.DK_MODO_LOCAL === true;
+    /* Rede interna: não espera PostgreSQL/nuvem — usa cadastro do servidor local. */
+    if (!modoLocal && window.__DK_IS_DEMO_DEPLOY__ !== true && !pgListaPronta) {
       const esperaPg = document.getElementById("operacaoLancAluguelInlineMsg");
       if (window.__DK_LOCACAO_PG_ERRO) {
         hideOperacaoLancAluguelDetalhePanels();
@@ -29615,9 +29705,11 @@
       });
       return;
     }
-    if (window.__DK_LOCACAO_PG !== true && window.__DK_reporLocacoesOficiaisFlight) {
+    if (!modoLocal && window.__DK_LOCACAO_PG !== true && window.__DK_reporLocacoesOficiaisFlight) {
       const espera = document.getElementById("operacaoLancAluguelInlineMsg");
-      if (espera) espera.textContent = "A receber as locações da nuvem oficial...";
+      if (espera) {
+        espera.textContent = "A receber as locações da nuvem oficial...";
+      }
       void Promise.resolve(window.__DK_reporLocacoesOficiaisFlight).then(() => {
         if (!selecaoAindaAtual()) return;
         if (espera && String(espera.textContent || "").startsWith("A receber as locações")) {
@@ -29628,7 +29720,7 @@
       return;
     }
     const msg = document.getElementById("operacaoLancAluguelInlineMsg");
-    if (window.__DK_IS_DEMO_DEPLOY__ !== true && window.__DK_locacoesNuvemOk !== true) {
+    if (!modoLocal && window.__DK_IS_DEMO_DEPLOY__ !== true && window.__DK_locacoesNuvemOk !== true) {
       hideOperacaoLancAluguelDetalhePanels();
       clearOperacaoLancAluguelPesquisaConfirmada();
       if (msg) {
@@ -29644,7 +29736,7 @@
       if (msg) msg.textContent = "Informe nome, CPF, protocolo ou placa válidos com locação cadastrada.";
       return;
     }
-    if (window.__DK_IS_DEMO_DEPLOY__ !== true && window.__DK_LOCACAO_PG === true) {
+    if (!modoLocal && window.__DK_IS_DEMO_DEPLOY__ !== true && window.__DK_LOCACAO_PG === true) {
       hideOperacaoLancAluguelDetalhePanels();
       clearOperacaoLancAluguelPesquisaConfirmada();
       if (msg) msg.textContent = "A receber o contrato da nuvem oficial...";
@@ -29673,11 +29765,13 @@
           hit.cpfDigits,
           resolveOperacaoLancAluguelNomePorCpf(hit.cpfDigits) || String(det.locacao.nome || det.locacao.cliente || "").trim(),
           hit.proto,
-          det.locacao.placa
+          det.locacao.placa,
+          { manterDetalhe: true }
         );
         operacaoLancAluguelPesquisaConfirmada = { cpf: hit.cpfDigits, nc: hit.proto };
         refreshOperacaoLancamentoAluguelProtocoloSelect({ force: true, preserveNc: hit.proto });
         setOperacaoLancAluguelDetalhePanelsVisible(true);
+        if (typeof renderOperacaoLancAluguelHistorico === "function") renderOperacaoLancAluguelHistorico();
         refreshOperacaoLancAluguelAdminControlsVisibility();
       }).catch(() => {
         if (!selecaoAindaAtual()) return;
@@ -29695,12 +29789,14 @@
       hit.cpfDigits,
       resolveOperacaoLancAluguelNomePorCpf(hit.cpfDigits) || String(hit.loc?.nome || hit.loc?.cliente || "").trim(),
       hit.proto,
-      hit.loc?.placa
+      hit.loc?.placa,
+      { manterDetalhe: true }
     );
     if (msg) msg.textContent = "";
     operacaoLancAluguelPesquisaConfirmada = { cpf: hit.cpfDigits, nc: hit.proto };
     refreshOperacaoLancamentoAluguelProtocoloSelect({ force: true, preserveNc: hit.proto });
     setOperacaoLancAluguelDetalhePanelsVisible(true);
+    if (typeof renderOperacaoLancAluguelHistorico === "function") renderOperacaoLancAluguelHistorico();
     refreshOperacaoLancAluguelAdminControlsVisibility();
   }
 
@@ -29800,6 +29896,7 @@
     syncOperacaoLancAluguelValorPagoFromMeios();
     preencherLancAluguelFormSimples();
     refreshOperacaoLancAluguelSaldosHoje(loc);
+    if (typeof renderOperacaoLancAluguelHistorico === "function") renderOperacaoLancAluguelHistorico();
     refreshOperacaoLancAluguelAdminControlsVisibility();
   }
 
@@ -34115,11 +34212,14 @@
     hideOperacaoLancAluguelDetalhePanels();
   });
   document.getElementById("operacaoLancAluguelNomeBusca")?.addEventListener("change", () => {
+    /* Após escolher na lista, o blur dispara change — não reabrir a caixa. */
+    const jaConfirmado = !!operacaoLancAluguelPesquisaConfirmada;
     refreshOperacaoLancAluguelPesquisaDatalists({
       source: "nome",
       skipCpfLista: true,
       skipProtoLista: true,
       semAutopreencher: true,
+      hideLista: jaConfirmado,
     });
   });
   document.getElementById("operacaoLancAluguelProtocoloBusca")?.addEventListener("input", () => {
