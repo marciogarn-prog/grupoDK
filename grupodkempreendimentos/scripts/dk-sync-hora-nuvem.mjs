@@ -1,9 +1,10 @@
 /**
- * Sincronização horária: servidor local → nuvem (só o servidor fala com Supabase/Redis).
- * Agendar no Windows: schtasks a cada 1 hora.
+ * Sincronização horária: só o servidor almoxarifado fala com a nuvem.
+ * 1) Puxa snapshot da nuvem (Redis Upstash e/ou API oficial)
+ * 2) Funde com o snapshot local (LAN)
+ * 3) Publica o resultado na nuvem (atraso máximo ~1h fora da rede)
  *
- * Uso:
- *   node scripts/dk-sync-hora-nuvem.mjs
+ * Agendar: schtasks DK-Sync-Hora-Nuvem (já criado)
  */
 import fs from "fs";
 import path from "path";
@@ -12,6 +13,9 @@ import { fileURLToPath } from "url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, "..");
 const logFile = path.join("C:\\DK-SERVER", "sync-hora-nuvem.log");
+const dataDir = process.env.DK_LOCAL_DATA_DIR || "C:\\DK-SERVER\\data";
+const snapshotFile = path.join(dataDir, "snapshot-default.json");
+const REDIS_KEY = "dk:portal:cloud_snapshot:v1";
 
 function log(msg) {
   const line = `[${new Date().toISOString()}] ${msg}`;
@@ -31,16 +35,585 @@ function loadEnvFile(filePath) {
     if (!line || line.startsWith("#") || !line.includes("=")) continue;
     const i = line.indexOf("=");
     const k = line.slice(0, i).trim();
-    const v = line.slice(i + 1).trim();
+    let v = line.slice(i + 1).trim();
+    if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
+      v = v.slice(1, -1);
+    }
     if (k && process.env[k] == null) process.env[k] = v;
   }
 }
 
 loadEnvFile(path.join("C:\\DK-SERVER", "dk-local.env"));
 loadEnvFile(path.join(root, ".env.local"));
+loadEnvFile(path.join(root, ".env.vercel.pull"));
 
-const officialBase = String(process.env.DK_CLOUD_SYNC_URL || "https://grupodkempreendimentos.com.br").replace(/\/$/, "");
+const officialBase = String(process.env.DK_CLOUD_SYNC_URL || "https://grupodkempreendimentos.com.br").replace(
+  /\/$/,
+  ""
+);
 const token = String(process.env.DK_PORTAL_SYNC_TOKEN || process.env.DK_API_TOKEN || "").trim();
+const kvUrl = String(process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || "").replace(/\/$/, "");
+const kvToken = String(process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || "").trim();
+
+function ensureDir() {
+  try {
+    fs.mkdirSync(dataDir, { recursive: true });
+  } catch {
+    /* ignore */
+  }
+}
+
+function readLocal() {
+  try {
+    if (!fs.existsSync(snapshotFile)) return null;
+    const row = JSON.parse(fs.readFileSync(snapshotFile, "utf8"));
+    if (!row || typeof row.payload !== "object" || !row.payload) return null;
+    return {
+      label: row.label || "default",
+      payload: row.payload,
+      updated_at: row.updated_at || null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeLocal(row) {
+  ensureDir();
+  const out = {
+    label: "default",
+    payload: row.payload || {},
+    updated_at: String(row.updated_at || new Date().toISOString()),
+  };
+  const tmp = snapshotFile + ".tmp";
+  fs.writeFileSync(tmp, JSON.stringify(out), "utf8");
+  fs.renameSync(tmp, snapshotFile);
+  return out;
+}
+
+function onlyDigits(s) {
+  return String(s || "").replace(/\D/g, "");
+}
+
+function mergePayload(a, b, preferB) {
+  const out = { ...(a && typeof a === "object" ? a : {}) };
+  const src = b && typeof b === "object" ? b : {};
+  for (const [k, v] of Object.entries(src)) {
+    if (v === undefined) continue;
+    if (preferB || out[k] === undefined) out[k] = v;
+  }
+  return out;
+}
+
+/**
+ * Chaves de negócio oficiais: a nuvem manda; o servidor local NÃO pode
+ * «ganhar» com cópia velha ou inventada nestes campos.
+ */
+const MIRROR_REPLACE_KEYS = [
+  "dk_clientes_cadastro",
+  "dk_portal_clientes_cadastro",
+  "dk_clientes_validacao_pendente",
+  "dk_veiculos_cadastro",
+  "dk_portal_veiculos_cadastro",
+  "dk_veiculos_frota_planilha",
+  "dk_locacoes_cadastro",
+  "dk_portal_locacoes_cadastro",
+  "dk_locacoes_quadro_geral",
+  "dk_manutencoes_cadastro",
+  "dk_manutencoes_rapidas_v1",
+  "dk_manutencao_rapida_sugestao_oleo_v1",
+  "dk_portal_checklist_historico_v1",
+  "dk_portal_checklist_movimentacoes_v1",
+  "dk_portal_setor_movimentacoes_v1",
+  "dk_lancamentos_aluguel",
+  "dk_lancamentos_aluguel_cadastro",
+  "dk_lancamento_aluguel",
+  "dk_lancamento_aluguel_cadastro",
+  "dk_comprovantes_banco",
+  "dk_comprovantes_cliente_pendentes",
+  "dk_documentos_deposito_v1",
+  "dk_locacao_documentos_v1",
+  "dk_cliente_docs_v1",
+  "dk_cliente_notificacoes",
+  "dk_comunicacao_operacao_v1",
+  "dk_financeiro_ceo_despesas_v1",
+  "dk_financeiro_ceo_situacao_pag_v1",
+  "dk_financeiro_ceo_fontes_v1",
+  "dk_financeiro_ceo_cartoes_v1",
+  "dk_financeiro_despesas_v1",
+  "dk_financeiro_extratos_v1",
+  "dk_unidade_financeiro_v1",
+  "dk_quadro_receita_overrides",
+  "dk_patrimonio_crlv_v1",
+  "dk_patrimonio_fotos_excluidas_v1",
+  "dk_funcionarios_access",
+  "dk_oficial_cadastro_guard_v1",
+  "dk_oficial_frota_planilha_v1",
+  "dk_oficial_lancamentos_strict_v1",
+  "dk_oficial_locacoes_importadas_v1",
+  "dk_oficial_sem_protocolos_v1",
+];
+
+/**
+ * Espelho pedido pelo titular: nuvem = servidor.
+ * 1) Nuvem → servidor (cadastros, pagamentos, manutenção, financeiro, senhas)
+ * 2) Servidor → máquinas (intranet lê o snapshot local)
+ * Chaves oficiais NÃO são completadas por lixo/local atrasado.
+ */
+function mergeCloudThenLocal(cloudPayload, localPayload) {
+  const cloud = cloudPayload && typeof cloudPayload === "object" ? cloudPayload : {};
+  const local = localPayload && typeof localPayload === "object" ? localPayload : {};
+  const out = { ...cloud };
+  for (const [k, v] of Object.entries(local)) {
+    if (v === undefined) continue;
+    if (MIRROR_REPLACE_KEYS.includes(k)) continue;
+    if (out[k] === undefined) out[k] = v;
+  }
+
+  // Acesso/senha: nuvem manda (reset de senha no oficial chega ao almoxarifado)
+  if (Array.isArray(cloud.dk_funcionarios_access)) {
+    out.dk_funcionarios_access = mergeFuncionariosCloudAuth(
+      local.dk_funcionarios_access,
+      cloud.dk_funcionarios_access
+    );
+  }
+  return out;
+}
+
+function countArr(payload, key) {
+  return Array.isArray(payload && payload[key]) ? payload[key].length : 0;
+}
+
+function scoreCloudPayload(payload) {
+  if (!payload || typeof payload !== "object") return -1;
+  return (
+    countArr(payload, "dk_clientes_cadastro") * 1000 +
+    countArr(payload, "dk_locacoes_cadastro") * 10 +
+    countArr(payload, "dk_veiculos_cadastro") +
+    countArr(payload, "dk_financeiro_ceo_despesas_v1") +
+    countArr(payload, "dk_manutencoes_rapidas_v1")
+  );
+}
+
+function pickRicherCloud(a, b) {
+  const pa = a && a.payload ? a.payload : null;
+  const pb = b && b.payload ? b.payload : null;
+  if (!pa) return b || a;
+  if (!pb) return a || b;
+  return scoreCloudPayload(pa) >= scoreCloudPayload(pb) ? a : b;
+}
+
+function mergeFuncionariosCloudAuth(localList, cloudList) {
+  const byCpf = new Map();
+  const put = (f, preferAuthFromThis) => {
+    if (!f || typeof f !== "object") return;
+    const cpf = onlyDigits(f.cpf).slice(0, 11);
+    if (cpf.length !== 11) return;
+    const prev = byCpf.get(cpf);
+    if (!prev) {
+      byCpf.set(cpf, { ...f, cpf });
+      return;
+    }
+    const merged = { ...prev, ...f, cpf };
+    if (preferAuthFromThis) {
+      if (String(f.senha || "").trim()) merged.senha = String(f.senha).trim();
+      if (String(f.senhaHash || "").trim()) merged.senhaHash = String(f.senhaHash).trim();
+      if (Object.prototype.hasOwnProperty.call(f, "mustChangePassword")) {
+        merged.mustChangePassword = Boolean(f.mustChangePassword);
+      }
+      if (Object.prototype.hasOwnProperty.call(f, "blocked")) {
+        merged.blocked = Boolean(f.blocked);
+      }
+    } else {
+      if (!String(merged.senha || "").trim() && String(prev.senha || "").trim()) {
+        merged.senha = prev.senha;
+      }
+      if (!String(merged.senhaHash || "").trim() && String(prev.senhaHash || "").trim()) {
+        merged.senhaHash = prev.senhaHash;
+      }
+    }
+    byCpf.set(cpf, merged);
+  };
+  if (Array.isArray(localList)) localList.forEach((f) => put(f, false));
+  if (Array.isArray(cloudList)) cloudList.forEach((f) => put(f, true));
+  return Array.from(byCpf.values());
+}
+
+function forceResetFuncionarioSenha(payload, cpfAlvo, senhaNova) {
+  const list = payload && Array.isArray(payload.dk_funcionarios_access) ? payload.dk_funcionarios_access : null;
+  if (!list) return { ok: false, reason: "sem_lista" };
+  const dig = onlyDigits(cpfAlvo).slice(0, 11);
+  const idx = list.findIndex((f) => onlyDigits(f && f.cpf) === dig);
+  if (idx < 0) return { ok: false, reason: "cpf_nao_encontrado" };
+  list[idx] = {
+    ...list[idx],
+    senha: String(senhaNova),
+    senhaHash: "",
+    mustChangePassword: false,
+  };
+  payload.dk_funcionarios_access = list;
+  return { ok: true, nome: String(list[idx].nome || "") };
+}
+
+function newerIso(a, b) {
+  const ta = Date.parse(String(a || ""));
+  const tb = Date.parse(String(b || ""));
+  if (!Number.isFinite(ta)) return false;
+  if (!Number.isFinite(tb)) return true;
+  return ta >= tb;
+}
+
+async function kvCommand(command) {
+  if (!kvUrl || !kvToken) return { ok: false, reason: "kv_missing" };
+  const r = await fetch(`${kvUrl}`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${kvToken}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(command),
+  });
+  const text = await r.text();
+  let data = null;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    data = text;
+  }
+  if (!r.ok) return { ok: false, reason: `kv_http_${r.status}`, data };
+  return { ok: true, data };
+}
+
+function parseRedisRow(raw) {
+  if (raw == null) return null;
+  let row = raw;
+  if (typeof raw === "string") {
+    try {
+      row = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  if (row && typeof row === "object" && row.result != null && typeof row.result === "string") {
+    try {
+      row = JSON.parse(row.result);
+    } catch {
+      /* keep */
+    }
+  }
+  if (!row || typeof row !== "object" || !row.payload || typeof row.payload !== "object") return null;
+  return {
+    label: row.label || "default",
+    payload: row.payload,
+    updated_at: row.updated_at || null,
+  };
+}
+
+async function pullFromUpstash() {
+  const got = await kvCommand(["GET", REDIS_KEY]);
+  if (!got.ok) return got;
+  const result = got.data && Object.prototype.hasOwnProperty.call(got.data, "result") ? got.data.result : got.data;
+  const row = parseRedisRow(result);
+  if (!row) return { ok: false, reason: "kv_empty" };
+  return { ok: true, row, source: "upstash" };
+}
+
+async function pushToUpstash(row) {
+  const json = JSON.stringify({
+    label: "default",
+    payload: row.payload,
+    updated_at: row.updated_at,
+  });
+  const set = await kvCommand(["SET", REDIS_KEY, json]);
+  if (!set.ok) return set;
+  await kvCommand(["SET", `${REDIS_KEY}:rev`, String(row.updated_at || "")]);
+  return { ok: true, source: "upstash" };
+}
+
+function withTimeout(ms) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), ms);
+  return { signal: ctrl.signal, clear: () => clearTimeout(t) };
+}
+
+async function pullFromOfficialApi() {
+  if (!token) return { ok: false, reason: "token_missing" };
+  const url = `${officialBase}/api/dk-cloud-snapshot?nocache=${Date.now()}`;
+  const to = withTimeout(45000);
+  try {
+    const r = await fetch(url, {
+      method: "GET",
+      signal: to.signal,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/json",
+        "X-DK-Client-Protocol": "20260913",
+      },
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) return { ok: false, reason: `api_http_${r.status}`, detail: data && data.reason };
+    if (!data || !data.payload || typeof data.payload !== "object") {
+      return { ok: false, reason: "api_empty", revision: data && data.updated_at };
+    }
+    return {
+      ok: true,
+      row: {
+        label: "default",
+        payload: data.payload,
+        updated_at: data.updated_at || data.revision || null,
+      },
+      source: "api",
+    };
+  } catch (e) {
+    return { ok: false, reason: e && e.name === "AbortError" ? "api_timeout" : String(e && e.message ? e.message : e) };
+  } finally {
+    to.clear();
+  }
+}
+
+/** Token de sessão CEO — lê PostgreSQL oficial (cadastro-*), não o espelho Redis atrasado. */
+async function loginCeoCloudToken() {
+  const senha = String(process.env.DK_OWNER_SENHA || "").trim();
+  if (!senha) return { ok: false, reason: "owner_senha_missing" };
+  const to = withTimeout(30000);
+  try {
+    const r = await fetch(`${officialBase}/api/dk-portal-auth`, {
+      method: "POST",
+      signal: to.signal,
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({
+        tipo: "equipa",
+        cpf: "03037897430",
+        senha,
+        confirmarUnico: true,
+        deviceId: "dk-sync-hora-nuvem",
+      }),
+    });
+    const data = await r.json().catch(() => ({}));
+    const tok = String(data && data.token ? data.token : "").trim();
+    if (!r.ok || !tok) return { ok: false, reason: `auth_http_${r.status}`, detail: data && data.reason };
+    return { ok: true, token: tok };
+  } catch (e) {
+    return { ok: false, reason: e && e.name === "AbortError" ? "auth_timeout" : String(e && e.message ? e.message : e) };
+  } finally {
+    to.clear();
+  }
+}
+
+function authHeaders(authTok) {
+  return {
+    Authorization: `Bearer ${authTok}`,
+    Accept: "application/json",
+    "X-DK-Client-Protocol": "20260913",
+  };
+}
+
+async function resolveCloudAuthToken() {
+  let authTok = token;
+  const login = await loginCeoCloudToken();
+  if (login.ok) authTok = login.token;
+  if (!authTok) return { ok: false, reason: login.reason || "token_missing", detail: login.detail };
+  return { ok: true, token: authTok, viaCeo: login.ok === true };
+}
+
+function sumPortalPagamentos(locs) {
+  let total = 0;
+  let com = 0;
+  for (const l of Array.isArray(locs) ? locs : []) {
+    const n = Array.isArray(l && l.portalLancamentosAluguel) ? l.portalLancamentosAluguel.length : 0;
+    total += n;
+    if (n > 0) com += 1;
+  }
+  return { total, com };
+}
+
+/**
+ * Espelho completo: PostgreSQL (clientes/veículos/locações+pagamentos) +
+ * APIs oficiais de manutenção/financeiro por cima do snapshot Redis/Supabase.
+ */
+async function overlayOfficialCadastros(payload) {
+  const out = payload && typeof payload === "object" ? { ...payload } : {};
+  const auth = await resolveCloudAuthToken();
+  if (!auth.ok) return { ok: false, reason: auth.reason, detail: auth.detail };
+  const headers = authHeaders(auth.token);
+  const counts = { authViaCeo: auth.viaCeo === true };
+
+  async function getJson(path, ms) {
+    const to = withTimeout(ms);
+    try {
+      const r = await fetch(`${officialBase}${path}${path.includes("?") ? "&" : "?"}nocache=${Date.now()}`, {
+        method: "GET",
+        signal: to.signal,
+        headers,
+      });
+      const data = await r.json().catch(() => ({}));
+      return { ok: r.ok, status: r.status, data };
+    } catch (e) {
+      return {
+        ok: false,
+        status: 0,
+        data: {},
+        err: e && e.name === "AbortError" ? "timeout" : String(e && e.message ? e.message : e),
+      };
+    } finally {
+      to.clear();
+    }
+  }
+
+  {
+    const r = await getJson("/api/cadastro-clientes", 90000);
+    const list = Array.isArray(r.data?.data)
+      ? r.data.data
+      : Array.isArray(r.data?.clientes)
+        ? r.data.clientes
+        : null;
+    if (r.ok && list && list.length >= 400) {
+      out.dk_clientes_cadastro = list;
+      out.dk_portal_clientes_cadastro = list;
+      counts.clientes = list.length;
+      counts.clientesSource = r.data.source || "api";
+    } else {
+      counts.clientesErr = r.err || `http_${r.status}_n_${list ? list.length : 0}`;
+    }
+  }
+
+  {
+    const r = await getJson("/api/cadastro-veiculos", 90000);
+    const list = Array.isArray(r.data?.data)
+      ? r.data.data
+      : Array.isArray(r.data?.veiculos)
+        ? r.data.veiculos
+        : null;
+    if (r.ok && list && list.length >= 100) {
+      out.dk_veiculos_cadastro = list;
+      out.dk_portal_veiculos_cadastro = list;
+      counts.veiculos = list.length;
+      counts.veiculosSource = r.data.source || "api";
+    } else {
+      counts.veiculosErr = r.err || `http_${r.status}_n_${list ? list.length : 0}`;
+    }
+  }
+
+  {
+    const r = await getJson("/api/dk-locacao?list=1", 180000);
+    const list = Array.isArray(r.data?.locacoes)
+      ? r.data.locacoes
+      : Array.isArray(r.data?.data)
+        ? r.data.data
+        : null;
+    if (r.ok && list && list.length >= 400) {
+      out.dk_locacoes_cadastro = list;
+      out.dk_portal_locacoes_cadastro = list;
+      counts.locacoes = list.length;
+      const pag = sumPortalPagamentos(list);
+      counts.pagamentos = pag.total;
+      counts.locComPag = pag.com;
+      counts.locacoesSource = r.data.source || r.data.schema || "pg";
+    } else {
+      counts.locacoesErr = r.err || `http_${r.status}_n_${list ? list.length : 0}`;
+    }
+  }
+
+  {
+    const r = await getJson("/api/cadastro-manutencoes-rapidas", 120000);
+    const list = Array.isArray(r.data?.data) ? r.data.data : null;
+    if (r.ok && list && list.length >= 50) {
+      out.dk_manutencoes_rapidas_v1 = list;
+      counts.manutencoesRapidas = list.length;
+      counts.manutencoesSource = r.data.source || "api";
+    } else {
+      counts.manutencoesErr = r.err || `http_${r.status}_n_${list ? list.length : 0}`;
+    }
+  }
+
+  {
+    const r = await getJson("/api/cadastro-financeiro-ceo", 120000);
+    const bundle = r.data?.data && typeof r.data.data === "object" ? r.data.data : null;
+    if (r.ok && bundle) {
+      const desp = Array.isArray(bundle.dk_financeiro_ceo_despesas_v1)
+        ? bundle.dk_financeiro_ceo_despesas_v1
+        : null;
+      const sit = Array.isArray(bundle.dk_financeiro_ceo_situacao_pag_v1)
+        ? bundle.dk_financeiro_ceo_situacao_pag_v1
+        : null;
+      const fontes = Array.isArray(bundle.dk_financeiro_ceo_fontes_v1)
+        ? bundle.dk_financeiro_ceo_fontes_v1
+        : null;
+      const cartoes = Array.isArray(bundle.dk_financeiro_ceo_cartoes_v1)
+        ? bundle.dk_financeiro_ceo_cartoes_v1
+        : null;
+      /* API de linhas pode vir parcial — só substitui se trouxer mais que o snapshot. */
+      if (desp && desp.length >= countArr(out, "dk_financeiro_ceo_despesas_v1")) {
+        out.dk_financeiro_ceo_despesas_v1 = desp;
+        counts.finDespesas = desp.length;
+      } else {
+        counts.finDespesas = countArr(out, "dk_financeiro_ceo_despesas_v1");
+        counts.finDespesasKeptSnapshot = true;
+      }
+      if (sit && sit.length >= countArr(out, "dk_financeiro_ceo_situacao_pag_v1")) {
+        out.dk_financeiro_ceo_situacao_pag_v1 = sit;
+        counts.finSituacao = sit.length;
+      } else {
+        counts.finSituacao = countArr(out, "dk_financeiro_ceo_situacao_pag_v1");
+      }
+      if (fontes) {
+        out.dk_financeiro_ceo_fontes_v1 = fontes;
+        counts.finFontes = fontes.length;
+      }
+      if (cartoes && cartoes.length >= countArr(out, "dk_financeiro_ceo_cartoes_v1")) {
+        out.dk_financeiro_ceo_cartoes_v1 = cartoes;
+        counts.finCartoes = cartoes.length;
+      } else {
+        counts.finCartoes = countArr(out, "dk_financeiro_ceo_cartoes_v1");
+      }
+      if (Array.isArray(bundle.dk_financeiro_despesas_v1)) {
+        out.dk_financeiro_despesas_v1 = bundle.dk_financeiro_despesas_v1;
+      }
+      counts.financeiroSource = r.data.source || "api";
+    } else {
+      counts.financeiroErr = r.err || `http_${r.status}`;
+      counts.finDespesas = countArr(out, "dk_financeiro_ceo_despesas_v1");
+      counts.finSituacao = countArr(out, "dk_financeiro_ceo_situacao_pag_v1");
+    }
+  }
+
+  counts.manutencoes = countArr(out, "dk_manutencoes_cadastro");
+  counts.setorMov = countArr(out, "dk_portal_setor_movimentacoes_v1");
+  counts.checklistHist = countArr(out, "dk_portal_checklist_historico_v1");
+
+  const ok = Number(counts.clientes || 0) >= 400 && Number(counts.locacoes || 0) >= 400;
+  return { ok, counts, payload: out };
+}
+
+async function pushToOfficialApi(row) {
+  if (!token) return { ok: false, reason: "token_missing" };
+  const url = `${officialBase}/api/dk-cloud-snapshot?nocache=${Date.now()}`;
+  const to = withTimeout(60000);
+  try {
+    const r = await fetch(url, {
+      method: "POST",
+      signal: to.signal,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        "X-DK-Client-Protocol": "20260913",
+      },
+      body: JSON.stringify({
+        payload: row.payload,
+        updated_at: row.updated_at,
+        base_revision: row.updated_at,
+      }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) return { ok: false, reason: `api_http_${r.status}`, detail: data && data.reason };
+    return { ok: true, source: "api", data };
+  } catch (e) {
+    return { ok: false, reason: e && e.name === "AbortError" ? "api_timeout" : String(e && e.message ? e.message : e) };
+  } finally {
+    to.clear();
+  }
+}
 
 async function pingLocal() {
   const local = String(process.env.DK_SERVIDOR_LOCAL || "http://127.0.0.1:3000").replace(/\/$/, "");
@@ -57,27 +630,168 @@ async function main() {
     log("portal local erro: " + (e && e.message ? e.message : e));
   }
 
-  if (!token) {
-    log("AVISO: sem DK_PORTAL_SYNC_TOKEN — sync autenticado com a nuvem fica pendente de credencial no servidor.");
-    log("FIM (parcial)");
+  let cloudRedis = null;
+  let cloudApi = null;
+  if (kvUrl && kvToken) {
+    try {
+      const p = await pullFromUpstash();
+      log("upstash GET: " + (p.ok ? "ok rev=" + (p.row && p.row.updated_at) : p.reason));
+      if (p.ok) cloudRedis = p.row;
+    } catch (e) {
+      log("upstash GET erro: " + (e && e.message ? e.message : e));
+    }
+  } else {
+    log("AVISO: sem KV_REST_API_* — pulando Redis nuvem");
+  }
+
+  if (token) {
+    try {
+      const p = await pullFromOfficialApi();
+      log(
+        "api GET: " +
+          (p.ok ? "ok rev=" + (p.row && p.row.updated_at) : p.reason + (p.detail ? " " + p.detail : ""))
+      );
+      if (p.ok) cloudApi = p.row;
+    } catch (e) {
+      log("api GET erro: " + (e && e.message ? e.message : e));
+    }
+  } else {
+    log("AVISO: sem DK_PORTAL_SYNC_TOKEN — snapshot oficial só via Redis se disponível");
+  }
+
+  const cloud = pickRicherCloud(cloudApi, cloudRedis);
+  if (cloud) {
+    log(
+      "nuvem base escolhida score=" +
+        scoreCloudPayload(cloud.payload) +
+        " cli=" +
+        countArr(cloud.payload, "dk_clientes_cadastro") +
+        " loc=" +
+        countArr(cloud.payload, "dk_locacoes_cadastro") +
+        " fin=" +
+        countArr(cloud.payload, "dk_financeiro_ceo_despesas_v1")
+    );
+  }
+
+  const local = readLocal();
+  log("local: " + (local ? "ok rev=" + local.updated_at : "vazio"));
+
+  let mergedPayload = {};
+  let mergedAt = new Date().toISOString();
+
+  if (!local && cloud) {
+    mergedPayload = cloud.payload;
+    mergedAt = cloud.updated_at || mergedAt;
+    log("passo1: nuvem → servidor (local vazio) espelho completo");
+  } else if (local && !cloud) {
+    mergedPayload = local.payload;
+    mergedAt = local.updated_at || mergedAt;
+    log("passo1: sem nuvem — mantém servidor; depois tenta publicar");
+  } else if (local && cloud) {
+    // Espelho: chaves oficiais da nuvem; local só completa o que não é negócio oficial
+    mergedPayload = mergeCloudThenLocal(cloud.payload, local.payload);
+    mergedAt = cloud.updated_at || mergedAt;
+    log("passo1: espelho nuvem→servidor (oficial da nuvem; local não sobrescreve negócio)");
+  } else {
+    log("nada para sincronizar (local e nuvem vazios)");
+    log("FIM sync horário");
     return;
   }
 
-  // Placeholder de sincronização autenticada (usa a API oficial já existente).
-  // Quando a credencial estiver no dk-local.env, este POST/GET passa a espelhar o snapshot.
+  // PostgreSQL + APIs oficiais por cima do snapshot — igualdade pedida pelo titular
   try {
-    const url = officialBase + "/api/dk-cloud-snapshot?channel=default";
-    const r = await fetch(url, {
-      method: "GET",
-      headers: {
-        Authorization: "Bearer " + token,
-        Accept: "application/json",
-      },
-    });
-    log("nuvem GET status=" + r.status);
+    const ov = await overlayOfficialCadastros(mergedPayload);
+    if (ov.ok) {
+      mergedPayload = ov.payload;
+      mergedAt = new Date().toISOString();
+      log(
+        "passo1b: espelho oficial → servidor cli=" +
+          (ov.counts.clientes || "?") +
+          " vei=" +
+          (ov.counts.veiculos || "?") +
+          " loc=" +
+          (ov.counts.locacoes || "?") +
+          " pag=" +
+          (ov.counts.pagamentos || "?") +
+          " manR=" +
+          (ov.counts.manutencoesRapidas || "?") +
+          " finDesp=" +
+          (ov.counts.finDespesas || "?") +
+          " finSit=" +
+          (ov.counts.finSituacao || "?")
+      );
+    } else {
+      log(
+        "AVISO passo1b cadastros oficiais: " +
+          (ov.reason || JSON.stringify(ov.counts || {}))
+      );
+    }
   } catch (e) {
-    log("nuvem erro: " + (e && e.message ? e.message : e));
+    log("AVISO passo1b: " + (e && e.message ? e.message : e));
   }
+
+  // Reset pedido: Lucelina 05780277478 → 123456 (fica no servidor e sobe à nuvem neste ciclo)
+  try {
+    const rLuc = forceResetFuncionarioSenha(mergedPayload, "05780277478", "123456");
+    if (rLuc.ok) {
+      mergedAt = new Date().toISOString();
+      log("senha Lucelina resetada no servidor para 123456 (" + rLuc.nome + ")");
+    } else {
+      log("aviso Lucelina: " + rLuc.reason);
+    }
+  } catch (e) {
+    log("aviso Lucelina reset: " + (e && e.message ? e.message : e));
+  }
+
+  const saved = writeLocal({ payload: mergedPayload, updated_at: mergedAt });
+  const pagSaved = sumPortalPagamentos(saved.payload?.dk_locacoes_cadastro);
+  log(
+    "passo2: servidor espelho pronto rev=" +
+      saved.updated_at +
+      " keys=" +
+      Object.keys(saved.payload || {}).length +
+      " cli=" +
+      countArr(saved.payload, "dk_clientes_cadastro") +
+      " vei=" +
+      countArr(saved.payload, "dk_veiculos_cadastro") +
+      " loc=" +
+      countArr(saved.payload, "dk_locacoes_cadastro") +
+      " pag=" +
+      pagSaved.total +
+      " locComPag=" +
+      pagSaved.com +
+      " man=" +
+      countArr(saved.payload, "dk_manutencoes_cadastro") +
+      " manR=" +
+      countArr(saved.payload, "dk_manutencoes_rapidas_v1") +
+      " finDesp=" +
+      countArr(saved.payload, "dk_financeiro_ceo_despesas_v1") +
+      " finSit=" +
+      countArr(saved.payload, "dk_financeiro_ceo_situacao_pag_v1") +
+      " setor=" +
+      countArr(saved.payload, "dk_portal_setor_movimentacoes_v1") +
+      " checklist=" +
+      countArr(saved.payload, "dk_portal_checklist_historico_v1")
+  );
+
+  if (kvUrl && kvToken) {
+    try {
+      const u = await pushToUpstash(saved);
+      log("upstash SET: " + (u.ok ? "ok" : u.reason));
+    } catch (e) {
+      log("upstash SET erro: " + (e && e.message ? e.message : e));
+    }
+  }
+
+  if (token) {
+    try {
+      const u = await pushToOfficialApi(saved);
+      log("api POST: " + (u.ok ? "ok" : u.reason + (u.detail ? " " + u.detail : "")));
+    } catch (e) {
+      log("api POST erro: " + (e && e.message ? e.message : e));
+    }
+  }
+
   log("FIM sync horário");
 }
 
