@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Net;
 using System.Text;
 using System.Threading;
@@ -10,6 +11,7 @@ using System.Windows.Forms;
 /**
  * Serve a programação instalada neste PC e encaminha /api/* ao servidor de dados.
  * HTML/JS/CSS = disco local | Banco = 192.168.1.107:3000
+ * Ao abrir / ao ligar ao servidor: atualiza sozinho para a versão do almoxarifado.
  */
 class DkSistemaLocalLauncher {
   const int PreferPort = 17845;
@@ -28,63 +30,146 @@ class DkSistemaLocalLauncher {
   [STAThread]
   static void Main(string[] args) {
     Application.EnableVisualStyles();
-    try {
-      if (!Directory.Exists(PortalDir) || !File.Exists(Path.Combine(PortalDir, "app-local.html"))) {
-        MessageBox.Show(
-          "Programação do Sistema DK não encontrada neste PC.\n\nExecute o instalador novamente (precisa da rede do almoxarifado).",
-          "DK Sistema", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-        return;
-      }
+    bool createdNew;
+    using (var mutex = new Mutex(true, @"Local\DKSistemaRedeInternaLauncher", out createdNew)) {
+      try {
+        if (!Directory.Exists(PortalDir) || !File.Exists(Path.Combine(PortalDir, "app-local.html"))) {
+          MessageBox.Show(
+            "Programação do Sistema DK não encontrada neste PC.\n\nExecute o instalador novamente (precisa da rede do almoxarifado).",
+            "DK Sistema", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+          return;
+        }
 
-      dataServer = ReadDataServer().TrimEnd('/');
-      /* Actualiza HTML/JS a partir do almoxarifado — senão o PC fica com código velho. */
-      try { SyncPortalFromServer(); } catch { }
-      var port = PreferPort;
-      listener = new HttpListener();
-      Exception last = null;
-      for (var i = 0; i < 8; i++) {
-        try {
-          listener.Prefixes.Clear();
-          listener.Prefixes.Add("http://127.0.0.1:" + port + "/");
-          listener.Start();
-          last = null;
-          break;
-        } catch (Exception ex) {
-          last = ex;
-          port = PreferPort + 1 + i;
-          listener = new HttpListener();
+        dataServer = ReadDataServer().TrimEnd('/');
+        /* Sempre que o APP é acionado e liga ao servidor: atualiza para a versão nova. */
+        try { SyncPortalFromServer(true); } catch { }
+
+        /* Já está a correr (ícone na bandeja): sincroniza e reabre — não disputa a porta. */
+        if (!createdNew) {
+          OpenExistingInstance();
+          return;
+        }
+        var port = PreferPort;
+        listener = new HttpListener();
+        Exception last = null;
+        for (var i = 0; i < 40; i++) {
+          try {
+            port = PreferPort + i;
+            listener = new HttpListener();
+            listener.Prefixes.Clear();
+            listener.Prefixes.Add("http://127.0.0.1:" + port + "/");
+            listener.Start();
+            last = null;
+            break;
+          } catch (Exception ex) {
+            last = ex;
+            try { listener.Close(); } catch { }
+            listener = null;
+          }
+        }
+        if (last != null || listener == null || !listener.IsListening) {
+          /* Portas presas: tenta abrir a cópia que já está na bandeja. */
+          if (OpenExistingInstance()) return;
+          MessageBox.Show(
+            "Não foi possível abrir a porta local.\n\n" +
+            "1) Clique com o botão direito no ícone DK junto ao relógio → Sair\n" +
+            "2) Abra o app de novo\n\n" +
+            (last != null ? last.Message : ""),
+            "DK Sistema",
+            MessageBoxButtons.OK, MessageBoxIcon.Error);
+          return;
+        }
+
+        localOrigin = "http://127.0.0.1:" + port;
+        WriteRuntimeConfig(port);
+        OpenBrowser(localOrigin);
+
+        ThreadPool.QueueUserWorkItem(_ => AcceptLoop());
+        Application.Run(new HiddenContext());
+      } catch (Exception ex) {
+        MessageBox.Show("Falha ao iniciar o app local:\n" + ex.Message, "DK Sistema",
+          MessageBoxButtons.OK, MessageBoxIcon.Error);
+      } finally {
+        running = false;
+        try { if (listener != null && listener.IsListening) listener.Stop(); } catch { }
+        try { if (listener != null) listener.Close(); } catch { }
+      }
+    }
+  }
+
+  static bool OpenExistingInstance() {
+    try {
+      var origin = ReadLocalOriginFromConfig();
+      if (string.IsNullOrEmpty(origin)) {
+        for (var p = PreferPort; p < PreferPort + 40; p++) {
+          if (ProbeLocal(p)) {
+            origin = "http://127.0.0.1:" + p;
+            break;
+          }
         }
       }
-      if (last != null && !listener.IsListening) {
-        MessageBox.Show("Não foi possível abrir a porta local.\n" + last.Message, "DK Sistema",
-          MessageBoxButtons.OK, MessageBoxIcon.Error);
-        return;
+      if (string.IsNullOrEmpty(origin)) return false;
+      OpenBrowser(origin);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  static bool ProbeLocal(int port) {
+    try {
+      var req = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + port + "/dk-versao.json");
+      req.Method = "GET";
+      req.Timeout = 800;
+      req.ReadWriteTimeout = 800;
+      using (var res = (HttpWebResponse)req.GetResponse()) {
+        return (int)res.StatusCode >= 200 && (int)res.StatusCode < 500;
       }
+    } catch (WebException we) {
+      var res = we.Response as HttpWebResponse;
+      return res != null;
+    } catch {
+      return false;
+    }
+  }
 
-      localOrigin = "http://127.0.0.1:" + port;
-      WriteRuntimeConfig(port);
-
-      var browser = FindBrowser("msedge.exe");
-      if (string.IsNullOrEmpty(browser)) browser = FindBrowser("chrome.exe");
-      var url = localOrigin + "/app-local.html?dkModo=local";
-      if (!string.IsNullOrEmpty(browser)) {
-        Process.Start(new ProcessStartInfo {
-          FileName = browser,
-          Arguments = "--app=\"" + url + "\" --new-window",
-          UseShellExecute = true
-        });
-      } else {
-        Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
+  static string ReadLocalOriginFromConfig() {
+    try {
+      if (!File.Exists(ConfigPath)) return "";
+      var txt = File.ReadAllText(ConfigPath, Encoding.UTF8);
+      var key = "\"serverUrl\"";
+      var i = txt.IndexOf(key, StringComparison.OrdinalIgnoreCase);
+      if (i < 0) return "";
+      var colon = txt.IndexOf(':', i);
+      var q1 = txt.IndexOf('"', colon + 1);
+      var q2 = txt.IndexOf('"', q1 + 1);
+      if (q1 < 0 || q2 < 0) return "";
+      var v = txt.Substring(q1 + 1, q2 - q1 - 1).Trim();
+      if (string.IsNullOrEmpty(v)) return "";
+      // serverUrl pode ser URL completa do app-local — extrair origem
+      try {
+        var u = new Uri(v);
+        return u.GetLeftPart(UriPartial.Authority).TrimEnd('/');
+      } catch {
+        return "";
       }
+    } catch {
+      return "";
+    }
+  }
 
-      ThreadPool.QueueUserWorkItem(_ => AcceptLoop());
-      Application.Run(new HiddenContext());
-    } catch (Exception ex) {
-      MessageBox.Show("Falha ao iniciar o app local:\n" + ex.Message, "DK Sistema",
-        MessageBoxButtons.OK, MessageBoxIcon.Error);
-    } finally {
-      running = false;
-      try { if (listener != null && listener.IsListening) listener.Stop(); } catch { }
+  static void OpenBrowser(string origin) {
+    var url = origin.TrimEnd('/') + "/app-local.html?dkModo=local&nocache=" + DateTime.UtcNow.Ticks;
+    var browser = FindBrowser("msedge.exe");
+    if (string.IsNullOrEmpty(browser)) browser = FindBrowser("chrome.exe");
+    if (!string.IsNullOrEmpty(browser)) {
+      Process.Start(new ProcessStartInfo {
+        FileName = browser,
+        Arguments = "--app=\"" + url + "\" --new-window",
+        UseShellExecute = true
+      });
+    } else {
+      Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
     }
   }
 
@@ -98,12 +183,24 @@ class DkSistemaLocalLauncher {
       };
       var menu = new ContextMenuStrip();
       menu.Items.Add("Abrir Sistema DK", null, (s, e) => {
+        try { SyncPortalFromServer(false); } catch { }
         try {
           Process.Start(new ProcessStartInfo {
-            FileName = localOrigin + "/app-local.html?dkModo=local",
+            FileName = localOrigin + "/app-local.html?dkModo=local&nocache=" + DateTime.UtcNow.Ticks,
             UseShellExecute = true
           });
         } catch { }
+      });
+      menu.Items.Add("Atualizar agora do servidor", null, (s, e) => {
+        try {
+          SyncPortalFromServer(true);
+          MessageBox.Show(
+            "Programação atualizada a partir do servidor.\nAbra o Sistema DK de novo para ver a versão nova.",
+            "DK Sistema", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        } catch (Exception ex) {
+          MessageBox.Show("Não foi possível atualizar:\n" + ex.Message, "DK Sistema",
+            MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
       });
       menu.Items.Add("Sair", null, (s, e) => {
         notify.Visible = false;
@@ -113,9 +210,10 @@ class DkSistemaLocalLauncher {
       });
       notify.ContextMenuStrip = menu;
       notify.DoubleClick += (s, e) => {
+        try { SyncPortalFromServer(false); } catch { }
         try {
           Process.Start(new ProcessStartInfo {
-            FileName = localOrigin + "/app-local.html?dkModo=local",
+            FileName = localOrigin + "/app-local.html?dkModo=local&nocache=" + DateTime.UtcNow.Ticks,
             UseShellExecute = true
           });
         } catch { }
@@ -208,45 +306,172 @@ class DkSistemaLocalLauncher {
     }
   }
 
-  static void SyncPortalFromServer() {
-    Directory.CreateDirectory(PortalDir);
+  static string FetchText(string url) {
+    var req = (HttpWebRequest)WebRequest.Create(url);
+    req.Method = "GET";
+    req.Timeout = 20000;
+    req.ReadWriteTimeout = 20000;
+    req.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
+    req.Headers["Cache-Control"] = "no-cache";
+    using (var res = (HttpWebResponse)req.GetResponse()) {
+      if ((int)res.StatusCode < 200 || (int)res.StatusCode >= 300) return "";
+      using (var src = res.GetResponseStream())
+      using (var sr = new StreamReader(src ?? Stream.Null, Encoding.UTF8)) {
+        return sr.ReadToEnd();
+      }
+    }
+  }
+
+  static string ExtractVersao(string json) {
+    if (string.IsNullOrEmpty(json)) return "";
+    var key = "\"versao\"";
+    var i = json.IndexOf(key, StringComparison.OrdinalIgnoreCase);
+    if (i < 0) return json.Trim();
+    var colon = json.IndexOf(':', i);
+    var q1 = json.IndexOf('"', colon + 1);
+    var q2 = json.IndexOf('"', q1 + 1);
+    if (q1 < 0 || q2 < 0) return json.Trim();
+    return json.Substring(q1 + 1, q2 - q1 - 1).Trim();
+  }
+
+  static void DownloadBytesToFile(string url, string dest) {
+    var req = (HttpWebRequest)WebRequest.Create(url);
+    req.Method = "GET";
+    req.Timeout = 180000;
+    req.ReadWriteTimeout = 180000;
+    req.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
+    req.Headers["Cache-Control"] = "no-cache";
+    using (var res = (HttpWebResponse)req.GetResponse()) {
+      if ((int)res.StatusCode < 200 || (int)res.StatusCode >= 300) {
+        throw new Exception("HTTP " + (int)res.StatusCode + " em " + url);
+      }
+      using (var src = res.GetResponseStream())
+      using (var ms = new MemoryStream()) {
+        if (src == null) throw new Exception("Resposta vazia: " + url);
+        src.CopyTo(ms);
+        var bytes = ms.ToArray();
+        if (bytes.Length < 32) throw new Exception("Ficheiro demasiado pequeno: " + url);
+        var tmp = dest + ".tmp";
+        File.WriteAllBytes(tmp, bytes);
+        if (File.Exists(dest)) File.Delete(dest);
+        File.Move(tmp, dest);
+      }
+    }
+  }
+
+  static void ExtractZipOverwrite(string zipPath, string destDir) {
+    Directory.CreateDirectory(destDir);
+    using (var zip = ZipFile.OpenRead(zipPath)) {
+      foreach (var entry in zip.Entries) {
+        if (string.IsNullOrEmpty(entry.Name) && entry.FullName.EndsWith("/")) continue;
+        var rel = entry.FullName.Replace('/', Path.DirectorySeparatorChar);
+        var outPath = Path.GetFullPath(Path.Combine(destDir, rel));
+        if (!outPath.StartsWith(Path.GetFullPath(destDir), StringComparison.OrdinalIgnoreCase)) continue;
+        var dir = Path.GetDirectoryName(outPath);
+        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+        if (string.IsNullOrEmpty(entry.Name)) continue;
+        entry.ExtractToFile(outPath, true);
+      }
+    }
+  }
+
+  static void SyncCriticalFiles() {
     string[] files = {
       "app-local.html",
       "index.html",
       "app.js",
       "portal-locadora-ui.js",
       "portal-supabase-sync.js",
+      "portal-financeiro-ceo.js",
+      "portal-manutencao-rapida.js",
+      "portal-manutencao-cliente.js",
+      "portal-lancamento-multa.js",
+      "portal-pagamento-store.js",
       "dk-modo-local.js",
+      "dk-versao-local.js",
+      "dk-versao.json",
       "dk-oficial-cadastro-guard.js",
       "dk-portal-api-auth.js",
-      "styles.css"
+      "dk-offline-operacao.js",
+      "styles.css",
+      "home-unit-nav.js"
     };
     foreach (var name in files) {
       try {
-        var req = (HttpWebRequest)WebRequest.Create(dataServer + "/" + name);
-        req.Method = "GET";
-        req.Timeout = 60000;
-        req.ReadWriteTimeout = 60000;
-        req.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
-        using (var res = (HttpWebResponse)req.GetResponse()) {
-          if ((int)res.StatusCode < 200 || (int)res.StatusCode >= 300) continue;
-          using (var src = res.GetResponseStream())
-          using (var ms = new MemoryStream()) {
-            if (src == null) continue;
-            src.CopyTo(ms);
-            var bytes = ms.ToArray();
-            if (bytes.Length < 32) continue;
-            var dest = Path.Combine(PortalDir, name);
-            var tmp = dest + ".tmp";
-            File.WriteAllBytes(tmp, bytes);
-            if (File.Exists(dest)) File.Delete(dest);
-            File.Move(tmp, dest);
-          }
-        }
+        DownloadBytesToFile(dataServer + "/" + name + "?nocache=" + DateTime.UtcNow.Ticks,
+          Path.Combine(PortalDir, name));
       } catch {
-        /* mantém cópia local se o servidor falhar */
+        /* mantém cópia local se o servidor falhar neste ficheiro */
       }
     }
+  }
+
+  static void TryUpdateFromZip() {
+    var zipPath = Path.Combine(BaseDir, "dk-portal-offline.zip");
+    DownloadBytesToFile(
+      dataServer + "/instaladores/dk-portal-offline.zip?nocache=" + DateTime.UtcNow.Ticks,
+      zipPath);
+    ExtractZipOverwrite(zipPath, PortalDir);
+  }
+
+  static void TryStageLauncherUpdate() {
+    try {
+      var current = Path.Combine(BaseDir, "DK-Sistema-Local-Launcher.exe");
+      var staged = Path.Combine(BaseDir, "DK-Sistema-Local-Launcher.exe.new");
+      DownloadBytesToFile(
+        dataServer + "/instaladores/DK-Sistema-Local-Launcher.exe?nocache=" + DateTime.UtcNow.Ticks,
+        staged);
+      if (!File.Exists(staged) || new FileInfo(staged).Length < 1024) return;
+      /* Não substitui o EXE em execução — fica .new para a próxima abertura via setup/cmd. */
+      var bat = Path.Combine(BaseDir, "aplicar-launcher-novo.cmd");
+      File.WriteAllText(bat,
+        "@echo off\r\n" +
+        "timeout /t 2 /nobreak >nul\r\n" +
+        "if exist \"" + staged + "\" (\r\n" +
+        "  copy /Y \"" + staged + "\" \"" + current + "\" >nul\r\n" +
+        "  del /F /Q \"" + staged + "\" >nul 2>&1\r\n" +
+        ")\r\n",
+        Encoding.ASCII);
+    } catch {
+      /* opcional */
+    }
+  }
+
+  /**
+   * forceFull=true: força pacote completo (abertura do ícone).
+   * forceFull=false: só atualiza se a versão do servidor for diferente.
+   */
+  static void SyncPortalFromServer(bool forceFull) {
+    Directory.CreateDirectory(PortalDir);
+    Directory.CreateDirectory(BaseDir);
+
+    string remoteJson = "";
+    try {
+      remoteJson = FetchText(dataServer + "/dk-versao.json?nocache=" + DateTime.UtcNow.Ticks);
+    } catch {
+      return; /* sem servidor = sem atualização; mantém o que já está no PC */
+    }
+    if (string.IsNullOrEmpty(remoteJson)) return;
+
+    var remoteVer = ExtractVersao(remoteJson);
+    var localVersaoPath = Path.Combine(PortalDir, "dk-versao.json");
+    var localJson = File.Exists(localVersaoPath) ? File.ReadAllText(localVersaoPath, Encoding.UTF8) : "";
+    var localVer = ExtractVersao(localJson);
+    var needsFull =
+      forceFull ||
+      string.IsNullOrEmpty(localVer) ||
+      !string.Equals(remoteVer, localVer, StringComparison.OrdinalIgnoreCase) ||
+      !File.Exists(Path.Combine(PortalDir, "index.html")) ||
+      !File.Exists(Path.Combine(PortalDir, "portal-supabase-sync.js"));
+
+    if (needsFull) {
+      try { TryUpdateFromZip(); } catch { /* cai nos ficheiros críticos */ }
+    }
+    SyncCriticalFiles();
+    try {
+      File.WriteAllText(localVersaoPath, remoteJson, Encoding.UTF8);
+    } catch { }
+    try { TryStageLauncherUpdate(); } catch { }
   }
 
   static void ServeStatic(HttpListenerContext ctx, string urlPath) {
@@ -260,8 +485,8 @@ class DkSistemaLocalLauncher {
     }
 
     var extWanted = Path.GetExtension(full).ToLowerInvariant();
-    /* HTML/JS/CSS: tenta o servidor primeiro (código sempre actual). */
-    if (extWanted == ".html" || extWanted == ".js" || extWanted == ".css" || extWanted == ".mjs") {
+    /* HTML/JS/CSS/JSON: tenta o servidor primeiro (código/versão sempre actual). */
+    if (extWanted == ".html" || extWanted == ".js" || extWanted == ".css" || extWanted == ".mjs" || extWanted == ".json") {
       try {
         var req = (HttpWebRequest)WebRequest.Create(dataServer + urlPath);
         req.Method = "GET";

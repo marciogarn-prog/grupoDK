@@ -298,8 +298,8 @@
     try {
       var nomeSis =
         String(w.__DK_SISTEMA_NOME__ || "").trim() ||
-        "SISTEMA DK VERSAO " + String(w.__DK_SISTEMA_VERSAO__ || "2.5");
-      var verSis = String(w.__DK_SISTEMA_VERSAO__ || "2.5");
+        "SISTEMA DK VERSAO " + String(w.__DK_SISTEMA_VERSAO__ || "2.6");
+      var verSis = String(w.__DK_SISTEMA_VERSAO__ || "2.6");
       function dkAplicarNomeVersao() {
         try {
           w.document.title = nomeSis;
