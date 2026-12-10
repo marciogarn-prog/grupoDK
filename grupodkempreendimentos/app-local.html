@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dk-modo-rede-interna">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0a0a0a">
+  <title>SISTEMA DK VERSAO 2.5</title>
+  <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate">
+  <link rel="icon" href="data:,">
+  <script>
+    window.__DK_SISTEMA_VERSAO__ = "2.5";
+    window.__DK_SISTEMA_NOME__ = "SISTEMA DK VERSAO 2.5";
+    window.DK_MODO_LOCAL = true;
+    window.DK_SERVIDOR_LOCAL = "http://192.168.1.107:3000";
+    try {
+      localStorage.setItem("dk_modo_local", "1");
+      localStorage.setItem("dk_servidor_local", "http://192.168.1.107:3000");
+      document.title = window.__DK_SISTEMA_NOME__;
+    } catch (e) {}
+  </script>
+  <script src="dk-versao-local.js?v=20261210local25"></script>
+  <style>
+    html, body {
+      margin: 0;
+      min-height: 100%;
+      background: #0a0a0a;
+      color: #f5f5f5;
+      font-family: Segoe UI, Tahoma, sans-serif;
+    }
+    body {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1.25rem;
+    }
+    .box {
+      width: 100%;
+      max-width: 22rem;
+      border: 1px solid #7f1d1d;
+      background: #111;
+      padding: 1.5rem 1.25rem;
+    }
+    h1 {
+      margin: 0 0 0.35rem;
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: #fecaca;
+      text-align: center;
+    }
+    .sub {
+      margin: 0 0 1.25rem;
+      font-size: 0.8rem;
+      color: #a3a3a3;
+      text-align: center;
+    }
+    label {
+      display: block;
+      margin: 0 0 0.85rem;
+      font-size: 0.8rem;
+      color: #d4d4d4;
+    }
+    input {
+      display: block;
+      width: 100%;
+      margin-top: 0.35rem;
+      box-sizing: border-box;
+      padding: 0.65rem 0.7rem;
+      border: 1px solid #404040;
+      background: #0a0a0a;
+      color: #fff;
+      font-size: 1rem;
+    }
+    input:focus {
+      outline: 1px solid #ef4444;
+      border-color: #ef4444;
+    }
+    .senha-wrap {
+      position: relative;
+      margin-top: 0.35rem;
+    }
+    .senha-wrap input {
+      margin-top: 0;
+      padding-right: 2.75rem;
+    }
+    .senha-olho {
+      position: absolute;
+      right: 0.35rem;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 2.1rem;
+      height: 2.1rem;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: #a3a3a3;
+      font-size: 1.15rem;
+      line-height: 1;
+      cursor: pointer;
+    }
+    .senha-olho:hover,
+    .senha-olho[aria-pressed="true"] {
+      color: #fecaca;
+    }
+    button {
+      width: 100%;
+      margin-top: 0.5rem;
+      padding: 0.75rem;
+      border: 0;
+      background: #b91c1c;
+      color: #fff;
+      font-size: 1rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    button:disabled {
+      opacity: 0.55;
+      cursor: wait;
+    }
+    #msg {
+      min-height: 1.25rem;
+      margin: 0.85rem 0 0;
+      font-size: 0.85rem;
+      color: #fecaca;
+      text-align: center;
+    }
+    #msg.ok { color: #86efac; }
+    #dkVersaoBox {
+      margin: 0.85rem 0 0;
+      padding: 0.55rem 0.65rem;
+      border: 2px solid #22c55e;
+      background: #052e16;
+      color: #86efac;
+      font-size: 0.9rem;
+      font-weight: 700;
+      text-align: center;
+      letter-spacing: 0.02em;
+    }
+    #dkVersaoBox.dk-versao-erro {
+      border-color: #ef4444;
+      background: #450a0a;
+      color: #fecaca;
+    }
+  </style>
+</head>
+<body>
+  <form class="box" id="formLogin" autocomplete="on">
+    <h1 id="dkLoginTitulo">SISTEMA DK VERSAO 2.5</h1>
+    <p class="sub">Rede interna · sem internet</p>
+    <label>
+      CPF
+      <input id="cpf" name="cpf" inputmode="numeric" autocomplete="username" maxlength="14" required placeholder="000.000.000-00">
+    </label>
+    <label>
+      Senha
+      <span class="senha-wrap">
+        <input id="senha" name="senha" type="password" autocomplete="current-password" required placeholder="Senha">
+        <button type="button" class="senha-olho" id="btnSenhaOlho" aria-label="Mostrar senha" aria-pressed="false" title="Mostrar senha">👁</button>
+      </span>
+    </label>
+    <button type="submit" id="btn">Entrar</button>
+    <div id="dkVersaoBox" role="status">SISTEMA DK VERSAO 2.5</div>
+    <p id="msg" role="status"></p>
+  </form>
+  <script>
+    (function () {
+      var box = document.getElementById("dkVersaoBox");
+      var titulo = document.getElementById("dkLoginTitulo");
+      function mostrar(nome, ok) {
+        var n = String(nome || "").trim();
+        if (!n) n = "SISTEMA DK VERSÃO ?";
+        if (box) {
+          box.textContent = n;
+          box.classList.toggle("dk-versao-erro", ok === false);
+        }
+        if (titulo) titulo.textContent = n;
+        try {
+          document.title = n;
+          window.__DK_SISTEMA_NOME__ = n;
+        } catch (e) {}
+      }
+      function tentar(url) {
+        return fetch(url, { cache: "no-store", headers: { Accept: "application/json" } }).then(function (r) {
+          return r.json().then(function (j) {
+            if (!r.ok || !j) throw new Error("http");
+            return j;
+          });
+        });
+      }
+      var stamp = Date.now();
+      /*
+       * SEMPRE o almoxarifado primeiro (192.168.1.107).
+       * O ficheiro local do PC pode ficar velho (2.0) e enganar.
+       */
+      tentar("http://192.168.1.107:3000/dk-versao.json?nocache=" + stamp)
+        .catch(function () {
+          return tentar("/dk-versao.json?nocache=" + stamp);
+        })
+        .then(function (j) {
+          var nome = (j && (j.nome || ("SISTEMA DK VERSÃO " + (j.versao || "")))) || "";
+          if (!nome || nome === "SISTEMA DK VERSÃO ") throw new Error("sem_versao");
+          mostrar(nome, true);
+        })
+        .catch(function () {
+          mostrar("Sem ligação ao servidor (versão)", false);
+        });
+    })();
+  </script>
+  <script>
+    (function () {
+      var TOKEN_KEY = "dk_portal_api_token_v1";
+      var form = document.getElementById("formLogin");
+      var cpfEl = document.getElementById("cpf");
+      var senhaEl = document.getElementById("senha");
+      var btn = document.getElementById("btn");
+      var msg = document.getElementById("msg");
+      var olhoBtn = document.getElementById("btnSenhaOlho");
+      if (olhoBtn && senhaEl) {
+        olhoBtn.addEventListener("click", function () {
+          var aberto = senhaEl.type === "text";
+          senhaEl.type = aberto ? "password" : "text";
+          olhoBtn.setAttribute("aria-pressed", aberto ? "false" : "true");
+          olhoBtn.setAttribute("aria-label", aberto ? "Mostrar senha" : "Ocultar senha");
+          olhoBtn.title = aberto ? "Mostrar senha" : "Ocultar senha";
+          olhoBtn.textContent = aberto ? "👁" : "🙈";
+          try {
+            senhaEl.focus();
+          } catch (eF) {}
+        });
+      }
+
+      function onlyDigits(v) {
+        return String(v || "").replace(/\D/g, "");
+      }
+      function maskCpf(v) {
+        var d = onlyDigits(v).slice(0, 11);
+        if (d.length <= 3) return d;
+        if (d.length <= 6) return d.slice(0, 3) + "." + d.slice(3);
+        if (d.length <= 9) return d.slice(0, 3) + "." + d.slice(3, 6) + "." + d.slice(6);
+        return d.slice(0, 3) + "." + d.slice(3, 6) + "." + d.slice(6, 9) + "-" + d.slice(9);
+      }
+      /** Posição do cursor após a máscara: conta só dígitos à esquerda (não “arrasta” número). */
+      function cursorAposMascaraCpf(masked, digitosAntes) {
+        var alvo = Math.max(0, Number(digitosAntes) || 0);
+        if (alvo <= 0) return 0;
+        var vistos = 0;
+        for (var i = 0; i < masked.length; i++) {
+          if (masked.charAt(i) >= "0" && masked.charAt(i) <= "9") {
+            vistos += 1;
+            if (vistos >= alvo) return i + 1;
+          }
+        }
+        return masked.length;
+      }
+      cpfEl.addEventListener("input", function () {
+        var bruto = String(cpfEl.value || "");
+        var pos = typeof cpfEl.selectionStart === "number" ? cpfEl.selectionStart : bruto.length;
+        var digitosAntes = onlyDigits(bruto.slice(0, pos)).length;
+        var mascarado = maskCpf(bruto);
+        cpfEl.value = mascarado;
+        var novo = cursorAposMascaraCpf(mascarado, digitosAntes);
+        try {
+          cpfEl.setSelectionRange(novo, novo);
+        } catch (e) {}
+      });
+
+      function setMsg(t, ok) {
+        msg.textContent = t || "";
+        msg.className = ok ? "ok" : "";
+      }
+
+      /* Bloqueia qualquer fetch externo nesta página. */
+      var fetchNativo = window.fetch.bind(window);
+      window.fetch = function (input, init) {
+        var raw = typeof input === "string" ? input : (input && input.url) || "";
+        if (/^https?:\/\//i.test(raw)) {
+          try {
+            var u = new URL(raw, location.href);
+            var h = String(u.hostname || "").toLowerCase();
+            if (h && h !== location.hostname && h !== "127.0.0.1" && h !== "localhost" && h !== "192.168.1.107") {
+              return Promise.reject(new TypeError("dk_rede_interna_sem_internet"));
+            }
+          } catch (e) {
+            return Promise.reject(e);
+          }
+        }
+        return fetchNativo(input, init);
+      };
+
+      form.addEventListener("submit", async function (ev) {
+        ev.preventDefault();
+        var cpf = onlyDigits(cpfEl.value).slice(0, 11);
+        var senha = String(senhaEl.value || "");
+        if (cpf.length !== 11 || !senha) {
+          setMsg("Informe CPF e senha.");
+          return;
+        }
+        btn.disabled = true;
+        setMsg("A validar no servidor local…");
+        try {
+          var res = await fetch("/api/dk-portal-auth", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: JSON.stringify({ tipo: "equipa", cpf: cpf, senha: senha, role: "auto" }),
+            cache: "no-store",
+          });
+          var data = await res.json().catch(function () { return {}; });
+          if (!res.ok || !data.ok || !data.token) {
+            setMsg((data && (data.message || data.reason)) || "CPF ou senha inválidos.");
+            btn.disabled = false;
+            return;
+          }
+          var f = data.funcionario || {};
+          try {
+            localStorage.setItem(TOKEN_KEY, String(data.token));
+            /* Mesma marca do portal-locadora-ui — senão o index apaga a sessão ao abrir. */
+            localStorage.setItem("dk_portal_sessao_build", "20261110manut7");
+            localStorage.setItem(
+              "dk_sessao_cliente",
+              JSON.stringify({
+                tipo: "admin",
+                cpf: onlyDigits(f.cpf || cpf).slice(0, 11),
+                nome: String(f.nome || "").trim(),
+                role: String(f.role || "operacao").trim() === "owner" ? "owner" : "operacao",
+                empresa: "locadora",
+                plataforma: "windows",
+                loginAt: Date.now(),
+                acessos: f.acessos && typeof f.acessos === "object" ? f.acessos : undefined,
+              })
+            );
+            sessionStorage.setItem("dk_portal_sessao_viva_v1", "1");
+          } catch (eStore) {
+            setMsg("Não foi possível gravar a sessão neste PC.");
+            btn.disabled = false;
+            return;
+          }
+
+          /* Obrigatório: baixar o banco do servidor ANTES de abrir o sistema. */
+          async function puxarLista(apiPath, storageKeys, rotulo) {
+            setMsg("A baixar " + rotulo + " do servidor…");
+            var r = await fetch(apiPath + "?nocache=" + Date.now(), {
+              method: "GET",
+              headers: { Accept: "application/json", Authorization: "Bearer " + String(data.token) },
+              cache: "no-store",
+            });
+            var j = await r.json().catch(function () { return {}; });
+            if (!r.ok || !Array.isArray(j.data)) {
+              throw new Error("falha_" + rotulo);
+            }
+            var raw = JSON.stringify(j.data);
+            for (var i = 0; i < storageKeys.length; i++) {
+              localStorage.setItem(storageKeys[i], raw);
+            }
+            return j.data.length;
+          }
+
+          var nCli = 0;
+          var nVei = 0;
+          var nLoc = 0;
+          try {
+            nCli = await puxarLista(
+              "/api/cadastro-clientes",
+              ["dk_clientes_cadastro", "dk_portal_clientes_cadastro"],
+              "clientes"
+            );
+            nVei = await puxarLista(
+              "/api/cadastro-veiculos",
+              ["dk_veiculos_cadastro", "dk_portal_veiculos_cadastro"],
+              "veículos"
+            );
+            nLoc = await puxarLista("/api/cadastro-locacoes", ["dk_locacoes_cadastro"], "locações");
+            try {
+              await puxarLista("/api/cadastro-funcionarios", ["dk_funcionarios_access"], "funcionários");
+            } catch (eFun) {
+              /* funcionários são opcionais para operar; cadastros não */
+            }
+            try {
+              var metaRes = await fetch("/api/dk-cloud-snapshot?meta=1&nocache=" + Date.now(), {
+                cache: "no-store",
+                headers: { Accept: "application/json" },
+              });
+              var meta = await metaRes.json().catch(function () { return {}; });
+              var rev = String((meta && (meta.updated_at || meta.revision)) || "");
+              if (rev) {
+                localStorage.setItem("dk_sync_revisao_pagamentos_v1", rev);
+                localStorage.setItem("dk_cloud_pull_applied_at_v1", rev);
+              }
+            } catch (eMeta) {}
+          } catch (eSync) {
+            setMsg("Não foi possível baixar o banco do servidor. Verifique a rede DK e tente de novo.");
+            btn.disabled = false;
+            return;
+          }
+
+          if (nCli < 1 || nVei < 1) {
+            setMsg(
+              "Servidor sem cadastros (clientes=" + nCli + ", veículos=" + nVei + "). Não é possível entrar."
+            );
+            btn.disabled = false;
+            return;
+          }
+
+          setMsg(
+            "Banco pronto · " + nCli + " clientes · " + nVei + " veículos · " + nLoc + " locações. A abrir…",
+            true
+          );
+          /* Mantém dkModo=local para o index nunca cair no fluxo de nuvem. */
+          location.replace("/index.html?dkModo=local&dkBoot=1#locadora/empresa");
+        } catch (e) {
+          setMsg("Sem ligação ao servidor local (192.168.1.107). Confira a rede.");
+          btn.disabled = false;
+        }
+      });
+
+      /* Sempre mostra CPF/senha — sem auto-redirect (evita loop). */
+      try {
+        localStorage.setItem("dk_modo_local", "1");
+        /* Banco = almoxarifado. O launcher (127.0.0.1) só serve código e faz proxy /api. */
+        localStorage.setItem("dk_servidor_local", "http://192.168.1.107:3000");
+      } catch (eMode) {}
+    })();
+  </script>
+</body>
+</html>
