@@ -1,152 +1,173 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
+using System.Net;
 using System.Text;
 using System.Windows.Forms;
 
+/**
+ * Instala a programação completa do Sistema DK neste PC (offline).
+ * O atalho abre o launcher local; /api vai ao servidor de dados (banco).
+ */
 class DkSistemaLocalSetup {
-  const string ServerUrl = "http://192.168.1.107:3000/?dkModo=local#locadora/empresa";
+  const string DataServer = "http://192.168.1.107:3000";
+  const string PackageUrl = DataServer + "/instaladores/dk-portal-offline.zip";
+  const string LauncherUrl = DataServer + "/instaladores/DK-Sistema-Local-Launcher.exe";
   const string AppName = "DK Sistema (Rede Interna)";
+
+  static readonly string BaseDir = Path.Combine(
+    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+    "GrupoDK", "SistemaRedeInterna");
+  static readonly string PortalDir = Path.Combine(BaseDir, "portal");
+  static readonly string LauncherPath = Path.Combine(BaseDir, "DK-Sistema-Local-Launcher.exe");
 
   [STAThread]
   static void Main() {
     try {
       Application.EnableVisualStyles();
-      var baseDir = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "GrupoDK", "SistemaRedeInterna");
-      Directory.CreateDirectory(baseDir);
+      Directory.CreateDirectory(BaseDir);
+      Directory.CreateDirectory(PortalDir);
 
-      File.WriteAllText(
-        Path.Combine(baseDir, "config.json"),
-        "{\n  \"serverUrl\": \"" + ServerUrl.Replace("\"", "") + "\",\n  \"modo\": \"local\",\n  \"instaladoEm\": \"" +
-        DateTime.Now.ToString("o") + "\"\n}\n",
-        Encoding.UTF8);
+      using (var progress = new Form()) {
+        progress.Text = "DK Sistema — a instalar programação offline";
+        progress.Width = 480;
+        progress.Height = 140;
+        progress.StartPosition = FormStartPosition.CenterScreen;
+        progress.FormBorderStyle = FormBorderStyle.FixedDialog;
+        progress.MaximizeBox = false;
+        progress.MinimizeBox = false;
+        var label = new Label {
+          Left = 16, Top = 24, Width = 430, Height = 60,
+          Text = "A descarregar a programação do Sistema DK do almoxarifado...\nIsto pode demorar 1–2 minutos."
+        };
+        progress.Controls.Add(label);
+        progress.Show();
+        Application.DoEvents();
 
-      var iconSrc = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "icon-grupodk.ico");
-      var iconDst = Path.Combine(baseDir, "dk-sistema.ico");
-      if (File.Exists(iconSrc)) File.Copy(iconSrc, iconDst, true);
-      if (!File.Exists(iconDst)) {
-        try {
-          using (var wc = new System.Net.WebClient()) {
-            wc.DownloadFile("http://192.168.1.107:3000/instaladores/icon-grupodk.ico", iconDst);
-          }
-        } catch {
-          /* sem ícone custom — o atalho ainda abre o sistema */
+        // 1) pacote da programação
+        label.Text = "1/3 — A descarregar dk-portal-offline.zip...";
+        Application.DoEvents();
+        var zipPath = Path.Combine(BaseDir, "dk-portal-offline.zip");
+        DownloadFile(PackageUrl, zipPath);
+
+        label.Text = "2/3 — A extrair programação neste PC...";
+        Application.DoEvents();
+        ExtractZipOverwrite(zipPath, PortalDir);
+        try { File.Delete(zipPath); } catch { }
+
+        // 2) launcher
+        label.Text = "3/3 — A instalar o launcher local...";
+        Application.DoEvents();
+        var localLauncher = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "DK-Sistema-Local-Launcher.exe");
+        if (File.Exists(localLauncher)) {
+          File.Copy(localLauncher, LauncherPath, true);
+        } else {
+          DownloadFile(LauncherUrl, LauncherPath);
         }
-      }
 
-      var edge = FindBrowser("msedge.exe");
-      var chrome = FindBrowser("chrome.exe");
-      var browser = !string.IsNullOrEmpty(edge) ? edge : chrome;
-
-      // Launcher .cmd de reserva
-      var cmdPath = Path.Combine(baseDir, "Abrir-DK-Sistema.cmd");
-      var cmd = new StringBuilder();
-      cmd.AppendLine("@echo off");
-      if (!string.IsNullOrEmpty(browser)) {
-        cmd.AppendLine("start \"\" \"" + browser + "\" --app=\"" + ServerUrl + "\" --new-window");
-      } else {
-        cmd.AppendLine("start \"\" \"" + ServerUrl + "\"");
-      }
-      File.WriteAllText(cmdPath, cmd.ToString(), Encoding.ASCII);
-
-      var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-      var desktop2 = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Desktop");
-      var publicDesktop = Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory);
-      var startMenuPrograms = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.StartMenu), "Programs", "Grupo DK");
-      Directory.CreateDirectory(startMenuPrograms);
-
-      string[] lnkPaths = {
-        Path.Combine(desktop, AppName + ".lnk"),
-        Path.Combine(desktop2, AppName + ".lnk"),
-        Path.Combine(publicDesktop, AppName + ".lnk"),
-        Path.Combine(startMenuPrograms, AppName + ".lnk"),
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.StartMenu), AppName + ".lnk"),
-      };
-
-      foreach (var lnk in lnkPaths) {
-        try {
-          if (string.IsNullOrEmpty(lnk)) continue;
-          var dir = Path.GetDirectoryName(lnk);
-          if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
-          if (!string.IsNullOrEmpty(browser)) {
-            CreateBrowserShortcut(lnk, browser, ServerUrl, baseDir, iconDst, AppName);
-          } else {
-            CreateShortcut(lnk, cmdPath, baseDir, iconDst, AppName);
-          }
-        } catch {
-          /* tenta o próximo destino */
+        var iconSrc = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "icon-grupodk.ico");
+        var iconDst = Path.Combine(BaseDir, "dk-sistema.ico");
+        if (File.Exists(iconSrc)) File.Copy(iconSrc, iconDst, true);
+        if (!File.Exists(iconDst)) {
+          try { DownloadFile(DataServer + "/instaladores/icon-grupodk.ico", iconDst); } catch { }
         }
+
+        File.WriteAllText(
+          Path.Combine(BaseDir, "config.json"),
+          "{\n" +
+          "  \"dataServerUrl\": \"" + DataServer + "\",\n" +
+          "  \"modo\": \"local-codigo-offline\",\n" +
+          "  \"portalDir\": \"" + PortalDir.Replace("\\", "\\\\") + "\",\n" +
+          "  \"instaladoEm\": \"" + DateTime.Now.ToString("o") + "\"\n" +
+          "}\n",
+          Encoding.UTF8);
+
+        CreateShortcuts(iconDst);
+        progress.Close();
       }
 
-      TryPinToStart(Path.Combine(startMenuPrograms, AppName + ".lnk"));
-
-      var createdDesktop = File.Exists(Path.Combine(desktop, AppName + ".lnk"))
-        || File.Exists(Path.Combine(desktop2, AppName + ".lnk"))
-        || File.Exists(Path.Combine(publicDesktop, AppName + ".lnk"));
+      var appLocal = Path.Combine(PortalDir, "app-local.html");
+      if (!File.Exists(appLocal) || !File.Exists(LauncherPath)) {
+        throw new Exception("Instalação incompleta: faltam ficheiros do portal ou do launcher.");
+      }
 
       MessageBox.Show(
         "Instalação concluída.\n\n" +
-        (createdDesktop ? "Ícone criado na Área de Trabalho.\n" : "Aviso: não foi possível criar o ícone na Área de Trabalho automaticamente.\n") +
-        "Também no Menu Iniciar → Grupo DK.\n\n" +
-        "Para fixar na barra de tarefas: botão direito no ícone → Fixar na barra de tarefas.\n\n" +
-        "Abre direto a Área da equipa (sem a página inicial do site).\n" +
-        ServerUrl,
+        "Neste PC ficou a PROGRAMAÇÃO do Sistema DK.\n" +
+        "O BANCO DE DADOS continua no servidor " + DataServer.Replace("http://", "") + ".\n\n" +
+        "Ícone na Área de Trabalho e Menu Iniciar → Grupo DK.\n" +
+        "Sempre que abrir o app e ele ligar ao servidor, a versão nova atualiza sozinha.",
         "DK Sistema — Rede Interna",
         MessageBoxButtons.OK,
         MessageBoxIcon.Information);
 
-      if (!string.IsNullOrEmpty(browser)) {
-        Process.Start(new ProcessStartInfo {
-          FileName = browser,
-          Arguments = "--app=\"" + ServerUrl + "\" --new-window",
-          UseShellExecute = true
-        });
-      } else {
-        Process.Start(new ProcessStartInfo {
-          FileName = cmdPath,
-          UseShellExecute = true
-        });
-      }
+      Process.Start(new ProcessStartInfo {
+        FileName = LauncherPath,
+        WorkingDirectory = BaseDir,
+        UseShellExecute = true
+      });
     } catch (Exception ex) {
-      MessageBox.Show("Falha na instalação:\n" + ex.Message, "DK Sistema",
-        MessageBoxButtons.OK, MessageBoxIcon.Error);
+      MessageBox.Show(
+        "Falha na instalação:\n" + ex.Message +
+        "\n\nConfirme que este PC está na rede do almoxarifado (192.168.1.107).",
+        "DK Sistema",
+        MessageBoxButtons.OK,
+        MessageBoxIcon.Error);
     }
   }
 
-  static string FindBrowser(string exeName) {
-    var pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-    var pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
-    var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-    string[] candidates = {
-      Path.Combine(pf, "Microsoft", "Edge", "Application", exeName),
-      Path.Combine(pf86, "Microsoft", "Edge", "Application", exeName),
-      Path.Combine(local, "Google", "Chrome", "Application", exeName),
-      Path.Combine(pf, "Google", "Chrome", "Application", exeName),
-      Path.Combine(pf86, "Google", "Chrome", "Application", exeName),
+  static void DownloadFile(string url, string dest) {
+    ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+    using (var wc = new WebClient()) {
+      wc.Headers.Add("Cache-Control", "no-cache");
+      var tmp = dest + ".tmp";
+      if (File.Exists(tmp)) File.Delete(tmp);
+      wc.DownloadFile(url, tmp);
+      if (File.Exists(dest)) File.Delete(dest);
+      File.Move(tmp, dest);
+    }
+  }
+
+  static void ExtractZipOverwrite(string zipPath, string destDir) {
+    Directory.CreateDirectory(destDir);
+    using (var zip = ZipFile.OpenRead(zipPath)) {
+      foreach (var entry in zip.Entries) {
+        if (string.IsNullOrEmpty(entry.Name) && entry.FullName.EndsWith("/")) continue;
+        var rel = entry.FullName.Replace('/', Path.DirectorySeparatorChar);
+        var outPath = Path.GetFullPath(Path.Combine(destDir, rel));
+        if (!outPath.StartsWith(Path.GetFullPath(destDir), StringComparison.OrdinalIgnoreCase)) continue;
+        var dir = Path.GetDirectoryName(outPath);
+        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+        if (string.IsNullOrEmpty(entry.Name)) continue;
+        entry.ExtractToFile(outPath, true);
+      }
+    }
+  }
+
+  static void CreateShortcuts(string iconPath) {
+    var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+    var desktop2 = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Desktop");
+    var publicDesktop = Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory);
+    var startMenuPrograms = Path.Combine(
+      Environment.GetFolderPath(Environment.SpecialFolder.StartMenu), "Programs", "Grupo DK");
+    Directory.CreateDirectory(startMenuPrograms);
+
+    string[] lnkPaths = {
+      Path.Combine(desktop, AppName + ".lnk"),
+      Path.Combine(desktop2, AppName + ".lnk"),
+      Path.Combine(publicDesktop, AppName + ".lnk"),
+      Path.Combine(startMenuPrograms, AppName + ".lnk"),
     };
-    foreach (var c in candidates) {
-      if (File.Exists(c)) return c;
-    }
-    return "";
-  }
 
-  static void CreateBrowserShortcut(string lnkPath, string browserExe, string url, string workDir, string iconPath, string description) {
-    var shellType = Type.GetTypeFromProgID("WScript.Shell");
-    dynamic shell = Activator.CreateInstance(shellType);
-    dynamic shortcut = shell.CreateShortcut(lnkPath);
-    shortcut.TargetPath = browserExe;
-    shortcut.Arguments = "--app=\"" + url + "\" --new-window";
-    shortcut.WorkingDirectory = workDir;
-    shortcut.WindowStyle = 1;
-    shortcut.Description = description;
-    if (!string.IsNullOrEmpty(iconPath) && File.Exists(iconPath)) {
-      shortcut.IconLocation = iconPath;
+    foreach (var lnk in lnkPaths) {
+      try {
+        if (string.IsNullOrEmpty(lnk)) continue;
+        var dir = Path.GetDirectoryName(lnk);
+        if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
+        CreateShortcut(lnk, LauncherPath, BaseDir, iconPath, AppName);
+      } catch { }
     }
-    shortcut.Save();
   }
 
   static void CreateShortcut(string lnkPath, string target, string workDir, string iconPath, string description) {
@@ -161,27 +182,5 @@ class DkSistemaLocalSetup {
       shortcut.IconLocation = iconPath;
     }
     shortcut.Save();
-  }
-
-  static void TryPinToStart(string lnkPath) {
-    try {
-      if (!File.Exists(lnkPath)) return;
-      var ps = Path.Combine(Path.GetTempPath(), "dk-pin-start.ps1");
-      File.WriteAllText(ps,
-        "$p = '" + lnkPath.Replace("'", "''") + "';" +
-        "$s = (New-Object -ComObject Shell.Application).Namespace((Split-Path $p));" +
-        "$i = $s.ParseName((Split-Path $p -Leaf));" +
-        "if ($i) { $i.InvokeVerb('pintohome') }",
-        Encoding.UTF8);
-      var pinProc = Process.Start(new ProcessStartInfo {
-        FileName = "powershell.exe",
-        Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + ps + "\"",
-        UseShellExecute = false,
-        CreateNoWindow = true
-      });
-      if (pinProc != null) pinProc.WaitForExit(8000);
-    } catch {
-      /* opcional */
-    }
   }
 }
