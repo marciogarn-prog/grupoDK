@@ -343,8 +343,8 @@
     try {
       var nomeSis =
         String(w.__DK_SISTEMA_NOME__ || "").trim() ||
-        "SISTEMA DK VERSAO " + String(w.__DK_SISTEMA_VERSAO__ || "2.6");
-      var verSis = String(w.__DK_SISTEMA_VERSAO__ || "2.6");
+        "SISTEMA DK VERSAO " + String(w.__DK_SISTEMA_VERSAO__ || "2.7");
+      var verSis = String(w.__DK_SISTEMA_VERSAO__ || "2.7");
       function dkAplicarNomeVersao() {
         try {
           w.document.title = nomeSis;
