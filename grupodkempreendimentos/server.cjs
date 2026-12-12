@@ -505,6 +505,85 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // Pagamentos oficiais espelhados no snapshot (sem ir à nuvem).
+  if (pathname === "/api/dk-pagamento-locacao") {
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-DK-Portal-Token, X-DK-Client-Protocol");
+    res.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
+    res.setHeader("Cache-Control", "no-store");
+    if (req.method === "OPTIONS") {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+    if (req.method !== "GET") {
+      res.writeHead(405);
+      res.end(JSON.stringify({ ok: false, reason: "method" }));
+      return;
+    }
+    try {
+      let inicio = "";
+      let fim = "";
+      try {
+        const q = new URL(req.url, "http://localhost").searchParams;
+        inicio = String(q.get("inicio") || "").trim();
+        fim = String(q.get("fim") || "").trim();
+      } catch {
+        inicio = "";
+        fim = "";
+      }
+      const store = localSnapshot.readStore();
+      const p = store && store.payload && typeof store.payload === "object" ? store.payload : {};
+      let pags = Array.isArray(p.dk_pagamentos_locacao_espelho_v1) ? p.dk_pagamentos_locacao_espelho_v1 : [];
+      if (!pags.length) {
+        const locs = Array.isArray(p.dk_locacoes_cadastro) ? p.dk_locacoes_cadastro : [];
+        pags = [];
+        for (const loc of locs) {
+          const arr = Array.isArray(loc?.portalLancamentosAluguel) ? loc.portalLancamentosAluguel : [];
+          for (const x of arr) {
+            pags.push({
+              ...x,
+              numeroContrato: x.numeroContrato || loc.numeroContrato,
+              cpfContrato: x.cpfContrato || loc.cpf,
+              placaContrato: x.placaContrato || loc.placa,
+              nomeCliente: x.nomeCliente || loc.nome || loc.nomeCliente,
+            });
+          }
+        }
+      }
+      const parseBr = (br) => {
+        const m = String(br || "").trim().match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+        if (!m) return null;
+        return new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
+      };
+      const d0 = parseBr(inicio);
+      const d1 = parseBr(fim || inicio);
+      const filtered =
+        d0 && d1
+          ? pags.filter((x) => {
+              const dx = parseBr(x && x.data);
+              if (!dx) return false;
+              return dx >= d0 && dx <= d1;
+            })
+          : pags;
+      res.writeHead(200);
+      res.end(
+        JSON.stringify({
+          ok: true,
+          local: true,
+          source: "servidor_local",
+          pagamentos: filtered,
+          count: filtered.length,
+        })
+      );
+    } catch (e) {
+      res.writeHead(500);
+      res.end(JSON.stringify({ ok: false, reason: String(e && e.message ? e.message : e) }));
+    }
+    return;
+  }
+
   // Auditoria Redis×Supabase não existe na rede interna — servidor local é a base.
   if (pathname === "/api/dk-locacoes-integridade") {
     res.setHeader("Content-Type", "application/json; charset=utf-8");

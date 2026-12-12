@@ -611,6 +611,105 @@ async function overlayOfficialCadastros(payload) {
     }
   }
 
+  /*
+   * Pagamentos oficiais (tabela dk_pagamento_locacao).
+   * Intervalo grande é truncado pela API (~1678) e perde dias recentes.
+   * Por isso baixamos mês a mês e unimos tudo.
+   */
+  {
+    const pags = [];
+    const seen = new Set();
+    const hoje = new Date();
+    let cursor = new Date(2024, 0, 1);
+    const last = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+    while (cursor <= last) {
+      const y = cursor.getFullYear();
+      const m = cursor.getMonth();
+      const inicioBr =
+        "01/" + String(m + 1).padStart(2, "0") + "/" + y;
+      const lastDay = new Date(y, m + 1, 0).getDate();
+      const fimBr =
+        String(lastDay).padStart(2, "0") +
+        "/" +
+        String(m + 1).padStart(2, "0") +
+        "/" +
+        y;
+      const r = await getJson(
+        "/api/dk-pagamento-locacao?inicio=" +
+          encodeURIComponent(inicioBr) +
+          "&fim=" +
+          encodeURIComponent(fimBr),
+        120000
+      );
+      const chunk = Array.isArray(r.data?.pagamentos) ? r.data.pagamentos : [];
+      if (r.ok && chunk.length) {
+        for (const p of chunk) {
+          if (!p || typeof p !== "object") continue;
+          const key =
+            String(p.protocoloLancamento || "").trim() ||
+            [
+              String(p.numeroContrato || "").replace(/\D/g, ""),
+              String(p.data || "").trim(),
+              String(Number(p.valor) || 0),
+            ].join("|");
+          if (!key || seen.has(key)) continue;
+          seen.add(key);
+          pags.push(p);
+        }
+      }
+      cursor = new Date(y, m + 1, 1);
+    }
+    if (pags.length >= 100) {
+      out.dk_pagamentos_locacao_espelho_v1 = pags;
+      counts.pagamentosPg = pags.length;
+      const locs = Array.isArray(out.dk_locacoes_cadastro) ? out.dk_locacoes_cadastro.map((l) => ({ ...l })) : [];
+      const byNc = new Map();
+      for (const loc of locs) {
+        const nc = String(loc?.numeroContrato || loc?.protocolo || "").replace(/\D/g, "");
+        if (nc) byNc.set(nc, loc);
+      }
+      let injected = 0;
+      for (const p of pags) {
+        if (!p || typeof p !== "object") continue;
+        const nc = String(p.numeroContrato || "").replace(/\D/g, "");
+        if (!nc) continue;
+        let loc = byNc.get(nc);
+        if (!loc) {
+          loc = {
+            numeroContrato: nc,
+            cpf: p.cpfContrato || "",
+            placa: p.placaContrato || "",
+            nome: p.nomeCliente || p.nome || "",
+            portalLancamentosAluguel: [],
+          };
+          byNc.set(nc, loc);
+          locs.push(loc);
+        }
+        if (!Array.isArray(loc.portalLancamentosAluguel)) loc.portalLancamentosAluguel = [];
+        const proto = String(p.protocoloLancamento || "").trim();
+        const dataBr = String(p.data || "").trim();
+        const valor = Number(p.valor);
+        const existe = loc.portalLancamentosAluguel.some((x) => {
+          const xp = String(x?.protocoloLancamento || "").trim();
+          if (proto && xp && proto === xp) return true;
+          return String(x?.data || "").trim() === dataBr && Number(x?.valor) === valor;
+        });
+        if (!existe) {
+          loc.portalLancamentosAluguel.push({ ...p });
+          injected += 1;
+        }
+      }
+      out.dk_locacoes_cadastro = locs;
+      out.dk_portal_locacoes_cadastro = locs;
+      counts.pagamentosInjetados = injected;
+      const pag2 = sumPortalPagamentos(locs);
+      counts.pagamentos = pag2.total;
+      counts.locComPag = pag2.com;
+    } else {
+      counts.pagamentosPgErr = "poucos_pagamentos_" + pags.length;
+    }
+  }
+
   {
     const r = await getJson("/api/cadastro-manutencoes-rapidas", 120000);
     const list = Array.isArray(r.data?.data) ? r.data.data : null;
@@ -1155,6 +1254,20 @@ async function mainPullNuvemExplicit() {
   }
 
   const saved = writeLocal({ payload: mergedPayload, updated_at: mergedAt });
+  const pagDiaProbe = (() => {
+    const day = "01/12/2026";
+    let n = 0;
+    let sum = 0;
+    for (const l of Array.isArray(saved.payload?.dk_locacoes_cadastro) ? saved.payload.dk_locacoes_cadastro : []) {
+      for (const x of Array.isArray(l?.portalLancamentosAluguel) ? l.portalLancamentosAluguel : []) {
+        if (String(x?.data || "").trim() === day) {
+          n += 1;
+          sum += Number(x?.valor) || 0;
+        }
+      }
+    }
+    return { n, sum: Math.round(sum * 100) / 100 };
+  })();
   log(
     "servidor atualizado rev=" +
       saved.updated_at +
@@ -1162,13 +1275,20 @@ async function mainPullNuvemExplicit() {
       countArr(saved.payload, "dk_clientes_cadastro") +
       " loc=" +
       countArr(saved.payload, "dk_locacoes_cadastro") +
+      " pagEspelho=" +
+      countArr(saved.payload, "dk_pagamentos_locacao_espelho_v1") +
+      " pag01/12=" +
+      pagDiaProbe.n +
+      " soma01/12=" +
+      pagDiaProbe.sum +
       " authSecrets=" +
       (Array.isArray(saved.payload.dk_funcionarios_access)
         ? saved.payload.dk_funcionarios_access.filter(temSegredoFuncionario).length
         : 0)
   );
 
-  await pushLocalToCloud(saved);
+  /* Ordem foi só nuvem → servidor. Não reenviar para a nuvem neste comando. */
+  log("pull: sem upload de retorno (nuvem intacta; servidor espelhado)");
   log("FIM PULL explícito nuvem → servidor");
 }
 

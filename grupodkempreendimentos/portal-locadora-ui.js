@@ -19444,6 +19444,10 @@
   }
 
   async function portalFetchPagamentosPeriodoOficial(inicioBr, fimBr) {
+    /*
+     * Rede interna: GET só no servidor local (espelho). Nunca no domínio da nuvem
+     * (bloqueado em dk-modo-local.js). Online: API oficial PostgreSQL.
+     */
     const inicio = String(inicioBr || "").trim();
     const fim = String(fimBr || "").trim();
     if (!inicio || !fim) return { ok: false, reason: "periodo_invalido", pagamentos: [] };
@@ -19482,7 +19486,12 @@
       if (!nc) continue;
       byNc.set(nc, loc && typeof loc === "object" ? { ...loc } : loc);
     }
-    if (window.__DK_LOCACAO_PG !== true) return Array.from(byNc.values());
+    const modoLocal = window.DK_MODO_LOCAL === true || window.__DK_SYNC_LOCAL_SERVER === true;
+    /* Offline: hidrata a partir do espelho LOCAL (não da nuvem). Online PG: API oficial. */
+    if (!modoLocal && window.__DK_LOCACAO_PG !== true) return Array.from(byNc.values());
+    if (modoLocal && window.__DK_LOCACAO_PG === true) {
+      /* PG desligado no local — continua com espelho do servidor. */
+    }
 
     const periodo = await portalFetchPagamentosPeriodoOficial(inicioBr, fimBr);
     const pags = periodo?.ok && Array.isArray(periodo.pagamentos) ? periodo.pagamentos : [];
@@ -19952,9 +19961,11 @@
       }
     }
     if (msg) {
-      msg.textContent =
-        window.__DK_LOCACAO_PG === true
-          ? "A ler pagamentos oficiais do período na nuvem…"
+      const modoLocal = window.DK_MODO_LOCAL === true || window.__DK_SYNC_LOCAL_SERVER === true;
+      msg.textContent = modoLocal
+        ? "A montar o relatório com os dados do servidor local…"
+        : window.__DK_LOCACAO_PG === true
+          ? "A ler pagamentos oficiais do período…"
           : "A montar o relatório…";
     }
     let locsHidratadas = null;
