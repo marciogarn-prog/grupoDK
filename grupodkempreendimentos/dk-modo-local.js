@@ -24,6 +24,16 @@
       return;
     }
     w.DK_MODO_LOCAL = true;
+    w.__DK_SYNC_LOCAL_SERVER = true;
+    /* Sem terminal PG da nuvem: leituras só do snapshot do servidor local. */
+    w.__DK_LOCACAO_PG = false;
+    w.__DK_CLIENTES_PG = false;
+    w.__DK_pullFromCloudOnScreenChange = function () {
+      return Promise.resolve({ ok: true, skipped: true, reason: "modo_local_sem_download_nuvem" });
+    };
+    w.__DK_pullCloudSnapshotSilentMerge = function () {
+      return Promise.resolve(null);
+    };
     try {
       w.document.documentElement.classList.add("dk-modo-rede-interna");
       if (w.document.body) w.document.body.classList.add("dk-modo-rede-interna");
@@ -202,9 +212,35 @@
       }
     }
 
-    /* Gate de rede: fetch só para o servidor local. */
+    /* Gate de rede: só servidor local. Zero GET às APIs oficiais da nuvem/PostgreSQL. */
     try {
       var fetchNativo = w.fetch.bind(w);
+      function pathEQuery(raw) {
+        try {
+          var u = new URL(raw, w.location.href);
+          return String(u.pathname || "").toLowerCase() + String(u.search || "").toLowerCase();
+        } catch (eP) {
+          return String(raw || "").toLowerCase();
+        }
+      }
+      function ehGetApiNuvemPg(raw, init) {
+        var method = String((init && init.method) || "GET").toUpperCase();
+        if (method !== "GET" && method !== "HEAD") return false;
+        /* Absolute URL para o site oficial = sempre bloqueado (mesmo path relativo no almoxarifado é OK). */
+        try {
+          var abs = new URL(raw, w.location.href);
+          if (!hostPermitido(abs.hostname)) return true;
+        } catch (eAbs) {
+          /* ignore */
+        }
+        var p = pathEQuery(raw);
+        /* Terminal PG da nuvem: nunca no APP offline (mesmo no host local). */
+        if (p.indexOf("/api/dk-locacao-lista-leve") >= 0) return true;
+        if (p.indexOf("/api/dk-locacao?") >= 0 || /\/api\/dk-locacao\/?(\?|$)/.test(p)) return true;
+        if (p.indexOf("/api/dk-lancamento-nuvem") >= 0) return true;
+        /* /api/dk-pagamento-locacao no SERVIDOR LOCAL é espelho — permitido. Na nuvem, host já bloqueou. */
+        return false;
+      }
       w.fetch = function dkFetchSomenteServidor(input, init) {
         var raw = "";
         if (typeof input === "string") raw = input;
@@ -213,6 +249,15 @@
           if (/^https?:\/\//i.test(raw) && urlProibidaExterna(raw)) {
             console.warn("[DK] Rede interna: bloqueado contacto externo →", raw);
             return Promise.reject(new TypeError("dk_rede_interna_sem_internet"));
+          }
+          if (ehGetApiNuvemPg(raw, init)) {
+            console.warn("[DK] Rede interna: bloqueado download da nuvem/PG →", raw);
+            return Promise.resolve(
+              new Response(JSON.stringify({ ok: false, reason: "modo_local_sem_download_nuvem" }), {
+                status: 403,
+                headers: { "Content-Type": "application/json" },
+              })
+            );
           }
         }
         return fetchNativo(input, init);

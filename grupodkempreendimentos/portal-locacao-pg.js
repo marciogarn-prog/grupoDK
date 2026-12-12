@@ -8,6 +8,19 @@
 (function portalLocacaoPg() {
   if (window.__DK_IS_DEMO_DEPLOY__ === true) return;
 
+  /*
+   * Rede interna / APP offline: NUNCA ativa o terminal PG da nuvem.
+   * Leituras vêm só do snapshot do servidor local (almoxarifado).
+   * Download da nuvem = só por ordem no chat do Cursor no servidor.
+   */
+  if (window.DK_MODO_LOCAL === true || window.__DK_SYNC_LOCAL_SERVER === true) {
+    window.__DK_LOCACAO_PG = false;
+    window.__DK_LOCACAO_PG_ERRO = "";
+    window.__DK_locacaoPgDesligadoLocal = true;
+    console.info("[DK] Modo local: portal-locacao-pg desligado (sem download da nuvem).");
+    return;
+  }
+
   /* Fonte oficial é Postgres desde o cutover — não esperar a 1ª lista para gravar. */
   window.__DK_LOCACAO_PG = true;
 
