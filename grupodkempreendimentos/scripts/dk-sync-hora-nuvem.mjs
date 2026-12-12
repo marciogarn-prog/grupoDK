@@ -1,10 +1,14 @@
 /**
- * Sincronização horária: só o servidor almoxarifado fala com a nuvem.
- * 1) Puxa snapshot da nuvem (Redis Upstash e/ou API oficial)
- * 2) Funde com o snapshot local (LAN)
- * 3) Publica o resultado na nuvem (atraso máximo ~1h fora da rede)
+ * Sincronização horária (padrão): SÓ UPLOAD servidor → nuvem.
+ * - Lê o snapshot local do almoxarifado
+ * - Envia para Redis + API oficial
+ * - NÃO puxa nada da nuvem automaticamente
  *
- * Agendar: schtasks DK-Sync-Hora-Nuvem (já criado)
+ * Download nuvem → servidor: SOMENTE com ordem explícita:
+ *   node scripts/dk-sync-hora-nuvem.mjs --pull-nuvem
+ *   ou: node scripts/dk-pull-nuvem-servidor.mjs
+ *
+ * Agendar: schtasks DK-Sync-Hora-Nuvem → run-sync-hora.cmd (upload only)
  */
 import fs from "fs";
 import path from "path";
@@ -203,9 +207,17 @@ function pickRicherCloud(a, b) {
   return scoreCloudPayload(pa) >= scoreCloudPayload(pb) ? a : b;
 }
 
+function temSegredoFuncionario(f) {
+  return Boolean(String(f?.senha || "").trim() || String(f?.senhaHash || "").trim());
+}
+
+/**
+ * Senhas: nunca deixar a API «limpa» (sem senha/hash) apagar o que já existe
+ * no Redis/servidor. Quem tem segredo vence; se os dois têm, a nuvem manda.
+ */
 function mergeFuncionariosCloudAuth(localList, cloudList) {
   const byCpf = new Map();
-  const put = (f, preferAuthFromThis) => {
+  const put = (f, fromCloud) => {
     if (!f || typeof f !== "object") return;
     const cpf = onlyDigits(f.cpf).slice(0, 11);
     if (cpf.length !== 11) return;
@@ -214,29 +226,40 @@ function mergeFuncionariosCloudAuth(localList, cloudList) {
       byCpf.set(cpf, { ...f, cpf });
       return;
     }
+    const cloudHas = fromCloud && temSegredoFuncionario(f);
+    const prevHas = temSegredoFuncionario(prev);
     const merged = { ...prev, ...f, cpf };
-    if (preferAuthFromThis) {
+    if (cloudHas) {
       if (String(f.senha || "").trim()) merged.senha = String(f.senha).trim();
       if (String(f.senhaHash || "").trim()) merged.senhaHash = String(f.senhaHash).trim();
-      if (Object.prototype.hasOwnProperty.call(f, "mustChangePassword")) {
-        merged.mustChangePassword = Boolean(f.mustChangePassword);
-      }
-      if (Object.prototype.hasOwnProperty.call(f, "blocked")) {
-        merged.blocked = Boolean(f.blocked);
-      }
-    } else {
-      if (!String(merged.senha || "").trim() && String(prev.senha || "").trim()) {
-        merged.senha = prev.senha;
-      }
-      if (!String(merged.senhaHash || "").trim() && String(prev.senhaHash || "").trim()) {
-        merged.senhaHash = prev.senhaHash;
-      }
+    } else if (prevHas) {
+      if (String(prev.senha || "").trim()) merged.senha = String(prev.senha).trim();
+      if (String(prev.senhaHash || "").trim()) merged.senhaHash = String(prev.senhaHash).trim();
+    }
+    if (Object.prototype.hasOwnProperty.call(f, "mustChangePassword")) {
+      merged.mustChangePassword = Boolean(f.mustChangePassword);
+    } else if (Object.prototype.hasOwnProperty.call(prev, "mustChangePassword")) {
+      merged.mustChangePassword = Boolean(prev.mustChangePassword);
+    }
+    if (Object.prototype.hasOwnProperty.call(f, "blocked")) {
+      merged.blocked = Boolean(f.blocked);
+    } else if (Object.prototype.hasOwnProperty.call(prev, "blocked")) {
+      merged.blocked = Boolean(prev.blocked);
     }
     byCpf.set(cpf, merged);
   };
+  /* Local primeiro (pode ter segredo); nuvem completa, mas sem apagar segredo. */
   if (Array.isArray(localList)) localList.forEach((f) => put(f, false));
   if (Array.isArray(cloudList)) cloudList.forEach((f) => put(f, true));
   return Array.from(byCpf.values());
+}
+
+/** Se a base da nuvem veio «stripped», recupera senhas do outro espelho (Redis/API). */
+function preferFuncionariosComSegredo(primaryList, secondaryList) {
+  const primarySecrets = (Array.isArray(primaryList) ? primaryList : []).filter(temSegredoFuncionario).length;
+  const secondarySecrets = (Array.isArray(secondaryList) ? secondaryList : []).filter(temSegredoFuncionario).length;
+  if (secondarySecrets > primarySecrets) return secondaryList;
+  return primaryList;
 }
 
 function forceResetFuncionarioSenha(payload, cpfAlvo, senhaNova) {
@@ -621,8 +644,95 @@ async function pingLocal() {
   return r.ok;
 }
 
-async function main() {
-  log("INICIO sync horário servidor → nuvem");
+function wantsExplicitPull() {
+  const args = process.argv.slice(2).map((a) => String(a || "").trim().toLowerCase());
+  if (args.includes("--pull-nuvem") || args.includes("--download") || args.includes("--espelhar-nuvem")) {
+    return true;
+  }
+  return String(process.env.DK_SYNC_PULL_NUVEM || "").trim() === "1";
+}
+
+async function pushLocalToCloud(saved) {
+  let redisOk = false;
+  let apiOk = false;
+  if (kvUrl && kvToken) {
+    try {
+      const u = await pushToUpstash(saved);
+      log("upstash SET: " + (u.ok ? "ok" : u.reason));
+      redisOk = Boolean(u && u.ok);
+    } catch (e) {
+      log("upstash SET erro: " + (e && e.message ? e.message : e));
+    }
+  } else {
+    log("AVISO: sem KV_REST_API_* — upload Redis pulado");
+  }
+
+  if (token) {
+    try {
+      const u = await pushToOfficialApi(saved);
+      log("api POST: " + (u.ok ? "ok" : u.reason + (u.detail ? " " + u.detail : "")));
+      apiOk = Boolean(u && u.ok);
+    } catch (e) {
+      log("api POST erro: " + (e && e.message ? e.message : e));
+    }
+  } else {
+    log("AVISO: sem DK_PORTAL_SYNC_TOKEN — upload API pulado");
+  }
+  return { redisOk, apiOk };
+}
+
+/** Modo padrão (hora a hora): só sobe o servidor para a nuvem. */
+async function mainUploadOnly() {
+  log("INICIO sync horário UPLOAD-ONLY servidor → nuvem (sem pull)");
+  try {
+    const localOk = await pingLocal();
+    log(localOk ? "portal local OK" : "portal local indisponível");
+  } catch (e) {
+    log("portal local erro: " + (e && e.message ? e.message : e));
+  }
+
+  const local = readLocal();
+  if (!local || !local.payload || typeof local.payload !== "object") {
+    log("ABORT: snapshot local vazio — nada para enviar. Sem pull automático.");
+    log("FIM sync horário UPLOAD-ONLY");
+    return;
+  }
+
+  const saved = {
+    label: "default",
+    payload: local.payload,
+    updated_at: local.updated_at || new Date().toISOString(),
+  };
+  const pagSaved = sumPortalPagamentos(saved.payload?.dk_locacoes_cadastro);
+  log(
+    "envio local rev=" +
+      saved.updated_at +
+      " keys=" +
+      Object.keys(saved.payload || {}).length +
+      " cli=" +
+      countArr(saved.payload, "dk_clientes_cadastro") +
+      " vei=" +
+      countArr(saved.payload, "dk_veiculos_cadastro") +
+      " loc=" +
+      countArr(saved.payload, "dk_locacoes_cadastro") +
+      " pag=" +
+      pagSaved.total +
+      " authSecrets=" +
+      (Array.isArray(saved.payload.dk_funcionarios_access)
+        ? saved.payload.dk_funcionarios_access.filter(temSegredoFuncionario).length
+        : 0)
+  );
+
+  await pushLocalToCloud(saved);
+  log("FIM sync horário UPLOAD-ONLY");
+}
+
+/**
+ * Só com ordem explícita (--pull-nuvem): nuvem → servidor, depois sobe de novo.
+ * Não corre no agendamento horário.
+ */
+async function mainPullNuvemExplicit() {
+  log("INICIO PULL explícito nuvem → servidor (ordem Cursor/titular)");
   try {
     const localOk = await pingLocal();
     log(localOk ? "portal local OK" : "portal local indisponível");
@@ -660,16 +770,26 @@ async function main() {
   }
 
   const cloud = pickRicherCloud(cloudApi, cloudRedis);
-  if (cloud) {
+  if (cloud && cloud.payload) {
+    cloud.payload.dk_funcionarios_access = preferFuncionariosComSegredo(
+      cloud.payload.dk_funcionarios_access,
+      cloudRedis && cloudRedis.payload ? cloudRedis.payload.dk_funcionarios_access : null
+    );
+    cloud.payload.dk_funcionarios_access = preferFuncionariosComSegredo(
+      cloud.payload.dk_funcionarios_access,
+      cloudApi && cloudApi.payload ? cloudApi.payload.dk_funcionarios_access : null
+    );
     log(
-      "nuvem base escolhida score=" +
+      "nuvem base score=" +
         scoreCloudPayload(cloud.payload) +
         " cli=" +
         countArr(cloud.payload, "dk_clientes_cadastro") +
         " loc=" +
         countArr(cloud.payload, "dk_locacoes_cadastro") +
-        " fin=" +
-        countArr(cloud.payload, "dk_financeiro_ceo_despesas_v1")
+        " authSecrets=" +
+        (Array.isArray(cloud.payload.dk_funcionarios_access)
+          ? cloud.payload.dk_funcionarios_access.filter(temSegredoFuncionario).length
+          : 0)
     );
   }
 
@@ -682,117 +802,71 @@ async function main() {
   if (!local && cloud) {
     mergedPayload = cloud.payload;
     mergedAt = cloud.updated_at || mergedAt;
-    log("passo1: nuvem → servidor (local vazio) espelho completo");
+    log("passo1: nuvem → servidor (local vazio)");
   } else if (local && !cloud) {
     mergedPayload = local.payload;
     mergedAt = local.updated_at || mergedAt;
-    log("passo1: sem nuvem — mantém servidor; depois tenta publicar");
+    log("passo1: sem nuvem — mantém servidor");
   } else if (local && cloud) {
-    // Espelho: chaves oficiais da nuvem; local só completa o que não é negócio oficial
     mergedPayload = mergeCloudThenLocal(cloud.payload, local.payload);
+    mergedPayload.dk_funcionarios_access = mergeFuncionariosCloudAuth(
+      local.payload && local.payload.dk_funcionarios_access,
+      cloud.payload && cloud.payload.dk_funcionarios_access
+    );
     mergedAt = cloud.updated_at || mergedAt;
-    log("passo1: espelho nuvem→servidor (oficial da nuvem; local não sobrescreve negócio)");
+    log("passo1: nuvem→servidor (ordem explícita; senhas preservadas)");
   } else {
     log("nada para sincronizar (local e nuvem vazios)");
-    log("FIM sync horário");
+    log("FIM PULL explícito");
     return;
   }
 
-  // PostgreSQL + APIs oficiais por cima do snapshot — igualdade pedida pelo titular
   try {
     const ov = await overlayOfficialCadastros(mergedPayload);
     if (ov.ok) {
       mergedPayload = ov.payload;
       mergedAt = new Date().toISOString();
       log(
-        "passo1b: espelho oficial → servidor cli=" +
+        "passo1b: PG/API oficiais → servidor cli=" +
           (ov.counts.clientes || "?") +
           " vei=" +
           (ov.counts.veiculos || "?") +
           " loc=" +
           (ov.counts.locacoes || "?") +
           " pag=" +
-          (ov.counts.pagamentos || "?") +
-          " manR=" +
-          (ov.counts.manutencoesRapidas || "?") +
-          " finDesp=" +
-          (ov.counts.finDespesas || "?") +
-          " finSit=" +
-          (ov.counts.finSituacao || "?")
+          (ov.counts.pagamentos || "?")
       );
     } else {
-      log(
-        "AVISO passo1b cadastros oficiais: " +
-          (ov.reason || JSON.stringify(ov.counts || {}))
-      );
+      log("AVISO passo1b: " + (ov.reason || JSON.stringify(ov.counts || {})));
     }
   } catch (e) {
     log("AVISO passo1b: " + (e && e.message ? e.message : e));
   }
 
-  // Reset pedido: Lucelina 05780277478 → 123456 (fica no servidor e sobe à nuvem neste ciclo)
-  try {
-    const rLuc = forceResetFuncionarioSenha(mergedPayload, "05780277478", "123456");
-    if (rLuc.ok) {
-      mergedAt = new Date().toISOString();
-      log("senha Lucelina resetada no servidor para 123456 (" + rLuc.nome + ")");
-    } else {
-      log("aviso Lucelina: " + rLuc.reason);
-    }
-  } catch (e) {
-    log("aviso Lucelina reset: " + (e && e.message ? e.message : e));
-  }
-
   const saved = writeLocal({ payload: mergedPayload, updated_at: mergedAt });
-  const pagSaved = sumPortalPagamentos(saved.payload?.dk_locacoes_cadastro);
   log(
-    "passo2: servidor espelho pronto rev=" +
+    "servidor atualizado rev=" +
       saved.updated_at +
-      " keys=" +
-      Object.keys(saved.payload || {}).length +
       " cli=" +
       countArr(saved.payload, "dk_clientes_cadastro") +
-      " vei=" +
-      countArr(saved.payload, "dk_veiculos_cadastro") +
       " loc=" +
       countArr(saved.payload, "dk_locacoes_cadastro") +
-      " pag=" +
-      pagSaved.total +
-      " locComPag=" +
-      pagSaved.com +
-      " man=" +
-      countArr(saved.payload, "dk_manutencoes_cadastro") +
-      " manR=" +
-      countArr(saved.payload, "dk_manutencoes_rapidas_v1") +
-      " finDesp=" +
-      countArr(saved.payload, "dk_financeiro_ceo_despesas_v1") +
-      " finSit=" +
-      countArr(saved.payload, "dk_financeiro_ceo_situacao_pag_v1") +
-      " setor=" +
-      countArr(saved.payload, "dk_portal_setor_movimentacoes_v1") +
-      " checklist=" +
-      countArr(saved.payload, "dk_portal_checklist_historico_v1")
+      " authSecrets=" +
+      (Array.isArray(saved.payload.dk_funcionarios_access)
+        ? saved.payload.dk_funcionarios_access.filter(temSegredoFuncionario).length
+        : 0)
   );
 
-  if (kvUrl && kvToken) {
-    try {
-      const u = await pushToUpstash(saved);
-      log("upstash SET: " + (u.ok ? "ok" : u.reason));
-    } catch (e) {
-      log("upstash SET erro: " + (e && e.message ? e.message : e));
-    }
-  }
+  await pushLocalToCloud(saved);
+  log("FIM PULL explícito nuvem → servidor");
+}
 
-  if (token) {
-    try {
-      const u = await pushToOfficialApi(saved);
-      log("api POST: " + (u.ok ? "ok" : u.reason + (u.detail ? " " + u.detail : "")));
-    } catch (e) {
-      log("api POST erro: " + (e && e.message ? e.message : e));
-    }
+async function main() {
+  if (wantsExplicitPull()) {
+    await mainPullNuvemExplicit();
+    return;
   }
-
-  log("FIM sync horário");
+  await mainUploadOnly();
 }
 
 main().catch((e) => {
