@@ -14,7 +14,9 @@ class DkSistemaLocalSetup {
   const string DataServer = "http://192.168.1.107:3000";
   const string PackageUrl = DataServer + "/instaladores/dk-portal-offline.zip";
   const string LauncherUrl = DataServer + "/instaladores/DK-Sistema-Local-Launcher.exe";
-  const string AppName = "DK Sistema (Rede Interna)";
+  const string AppName = "SISTEMA DK";
+  const string AppNameAlt = "DK Sistema (Rede Interna)";
+  const string AppVersao = "2.7";
 
   static readonly string BaseDir = Path.Combine(
     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -145,27 +147,53 @@ class DkSistemaLocalSetup {
     }
   }
 
+  static void AddDesktopDir(System.Collections.Generic.List<string> dirs, string p) {
+    if (string.IsNullOrEmpty(p)) return;
+    try { p = Path.GetFullPath(p); } catch { return; }
+    if (!Directory.Exists(p)) return;
+    for (int i = 0; i < dirs.Count; i++) {
+      if (string.Equals(dirs[i], p, StringComparison.OrdinalIgnoreCase)) return;
+    }
+    dirs.Add(p);
+  }
+
   static void CreateShortcuts(string iconPath) {
-    var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-    var desktop2 = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Desktop");
-    var publicDesktop = Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory);
+    var dirs = new System.Collections.Generic.List<string>();
+    AddDesktopDir(dirs, Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
+    AddDesktopDir(dirs, Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory));
+    AddDesktopDir(dirs, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Desktop"));
+    var od = Environment.GetEnvironmentVariable("OneDrive");
+    if (!string.IsNullOrEmpty(od)) {
+      AddDesktopDir(dirs, Path.Combine(od, "Desktop"));
+      AddDesktopDir(dirs, Path.Combine(od, "Area de Trabalho"));
+    }
+    var pub = Environment.GetEnvironmentVariable("PUBLIC");
+    if (!string.IsNullOrEmpty(pub)) {
+      AddDesktopDir(dirs, Path.Combine(pub, "Desktop"));
+      AddDesktopDir(dirs, Path.Combine(pub, "Area de Trabalho"));
+    }
+    if (dirs.Count == 0) {
+      var fallback = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Desktop");
+      Directory.CreateDirectory(fallback);
+      AddDesktopDir(dirs, fallback);
+    }
+
     var startMenuPrograms = Path.Combine(
       Environment.GetFolderPath(Environment.SpecialFolder.StartMenu), "Programs", "Grupo DK");
     Directory.CreateDirectory(startMenuPrograms);
+    dirs.Add(startMenuPrograms);
 
-    string[] lnkPaths = {
-      Path.Combine(desktop, AppName + ".lnk"),
-      Path.Combine(desktop2, AppName + ".lnk"),
-      Path.Combine(publicDesktop, AppName + ".lnk"),
-      Path.Combine(startMenuPrograms, AppName + ".lnk"),
-    };
-
-    foreach (var lnk in lnkPaths) {
+    string[] names = { AppName, AppNameAlt };
+    for (int i = 0; i < dirs.Count; i++) {
+      var d = dirs[i];
+      for (int n = 0; n < names.Length; n++) {
+        try {
+          CreateShortcut(Path.Combine(d, names[n] + ".lnk"), LauncherPath, BaseDir, iconPath, "SISTEMA DK VERSAO " + AppVersao);
+        } catch { }
+      }
       try {
-        if (string.IsNullOrEmpty(lnk)) continue;
-        var dir = Path.GetDirectoryName(lnk);
-        if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
-        CreateShortcut(lnk, LauncherPath, BaseDir, iconPath, AppName);
+        var bat = Path.Combine(d, "SISTEMA DK.bat");
+        File.WriteAllText(bat, "@echo off\r\nstart \"\" \"" + LauncherPath + "\"\r\n", Encoding.ASCII);
       } catch { }
     }
   }
