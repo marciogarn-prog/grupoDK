@@ -1,8 +1,9 @@
 /**
- * Sincronização horária (padrão): SÓ UPLOAD servidor → nuvem.
+ * Sincronização horária (padrão): SÓ UPLOAD servidor → nuvem (APPEND-ONLY).
  * - Lê o snapshot local do almoxarifado
- * - Envia para Redis + API oficial
- * - NÃO puxa nada da nuvem automaticamente
+ * - Lê o que já está na nuvem e funde: a nuvem nunca perde registos pelo envio do servidor
+ * - O servidor só pode ACRESCENTAR informações na nuvem
+ * - NÃO puxa nada da nuvem para o disco do servidor automaticamente
  *
  * Download nuvem → servidor: SOMENTE com ordem explícita:
  *   node scripts/dk-sync-hora-nuvem.mjs --pull-nuvem
@@ -12,10 +13,13 @@
  */
 import fs from "fs";
 import path from "path";
+import { createRequire } from "module";
 import { fileURLToPath } from "url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, "..");
+const require = createRequire(import.meta.url);
+const { neverLoseCadastroPayload } = require("../lib/dk-append-only-merge.cjs");
 const logFile = path.join("C:\\DK-SERVER", "sync-hora-nuvem.log");
 const dataDir = process.env.DK_LOCAL_DATA_DIR || "C:\\DK-SERVER\\data";
 const snapshotFile = path.join(dataDir, "snapshot-default.json");
@@ -341,16 +345,86 @@ async function pullFromUpstash() {
   return { ok: true, row, source: "upstash" };
 }
 
-async function pushToUpstash(row) {
+/**
+ * Monta o payload de upload: nuvem existente + só acréscimos do servidor.
+ * NADA que já está na nuvem é apagado pelo que o servidor envia.
+ */
+async function buildAppendOnlyUpload(row) {
+  const localPayload = row && row.payload && typeof row.payload === "object" ? row.payload : {};
+  let cloudPayload = null;
+  let cloudRev = null;
+  let cloudSource = null;
+
+  /* Preferir revisão da API oficial (POST usa essa base; Redis pode estar atrás). */
+  try {
+    const got = await pullFromOfficialApi();
+    if (got.ok && got.row && got.row.payload && typeof got.row.payload === "object") {
+      cloudPayload = got.row.payload;
+      cloudRev = got.row.updated_at || null;
+      cloudSource = "api";
+    }
+  } catch (e) {
+    log("aviso API GET (append-only): " + (e && e.message ? e.message : e));
+  }
+
+  if (!cloudPayload) {
+    try {
+      const got = await pullFromUpstash();
+      if (got.ok && got.row && got.row.payload && typeof got.row.payload === "object") {
+        cloudPayload = got.row.payload;
+        cloudRev = got.row.updated_at || null;
+        cloudSource = "upstash";
+      }
+    } catch (e) {
+      log("aviso Redis GET (append-only): " + (e && e.message ? e.message : e));
+    }
+  }
+
+  const mergedPayload =
+    cloudPayload && typeof cloudPayload === "object"
+      ? neverLoseCadastroPayload(cloudPayload, localPayload)
+      : { ...localPayload };
+
+  /* localList, cloudList — preserva segredo da nuvem se o servidor vier limpo */
+  mergedPayload.dk_funcionarios_access = mergeFuncionariosCloudAuth(
+    localPayload.dk_funcionarios_access,
+    cloudPayload && cloudPayload.dk_funcionarios_access
+  );
+
+  const updatedAt = String(row.updated_at || new Date().toISOString());
+  return {
+    ok: true,
+    payload: mergedPayload,
+    updated_at: updatedAt,
+    base_revision: cloudRev || undefined,
+    cloudHadPayload: Boolean(cloudPayload),
+    cloudSource,
+    cli: countArr(mergedPayload, "dk_clientes_cadastro"),
+    loc: countArr(mergedPayload, "dk_locacoes_cadastro"),
+    authSecrets: Array.isArray(mergedPayload.dk_funcionarios_access)
+      ? mergedPayload.dk_funcionarios_access.filter(temSegredoFuncionario).length
+      : 0,
+  };
+}
+
+async function pushToUpstash(upload) {
   const json = JSON.stringify({
     label: "default",
-    payload: row.payload,
-    updated_at: row.updated_at,
+    payload: upload.payload,
+    updated_at: upload.updated_at,
+    base_revision: upload.base_revision || undefined,
+    _dkUploadMode: "append_only",
   });
   const set = await kvCommand(["SET", REDIS_KEY, json]);
   if (!set.ok) return set;
-  await kvCommand(["SET", `${REDIS_KEY}:rev`, String(row.updated_at || "")]);
-  return { ok: true, source: "upstash" };
+  await kvCommand(["SET", `${REDIS_KEY}:rev`, String(upload.updated_at || "")]);
+  return {
+    ok: true,
+    source: "upstash",
+    appendOnly: true,
+    cli: upload.cli,
+    loc: upload.loc,
+  };
 }
 
 function withTimeout(ms) {
@@ -608,10 +682,21 @@ async function overlayOfficialCadastros(payload) {
   return { ok, counts, payload: out };
 }
 
-async function pushToOfficialApi(row) {
+async function pushToOfficialApi(upload) {
   if (!token) return { ok: false, reason: "token_missing" };
   const url = `${officialBase}/api/dk-cloud-snapshot?nocache=${Date.now()}`;
-  const to = withTimeout(60000);
+  const bodyObj = {
+    payload: upload.payload,
+    updated_at: upload.updated_at,
+    /* Nunca mode=replace: a API funde com neverLose e não apaga a nuvem */
+    mode: "append_only",
+  };
+  /* base_revision opcional: omitir evita 409 em sync horário append-only */
+  if (upload.base_revision && upload.useBaseRevision) {
+    bodyObj.base_revision = upload.base_revision;
+  }
+  const body = JSON.stringify(bodyObj);
+  const to = withTimeout(150000);
   try {
     const r = await fetch(url, {
       method: "POST",
@@ -621,21 +706,224 @@ async function pushToOfficialApi(row) {
         Accept: "application/json",
         "Content-Type": "application/json",
         "X-DK-Client-Protocol": "20260913",
+        "X-DK-Upload-Mode": "append_only",
       },
-      body: JSON.stringify({
-        payload: row.payload,
-        updated_at: row.updated_at,
-        base_revision: row.updated_at,
-      }),
+      body,
     });
     const data = await r.json().catch(() => ({}));
-    if (!r.ok) return { ok: false, reason: `api_http_${r.status}`, detail: data && data.reason };
-    return { ok: true, source: "api", data };
+    if (!r.ok) {
+      return {
+        ok: false,
+        reason: `api_http_${r.status}`,
+        detail: data && data.reason,
+        data,
+        bytes: Buffer.byteLength(body, "utf8"),
+      };
+    }
+    return {
+      ok: true,
+      source: "api",
+      appendOnly: true,
+      data,
+      bytes: Buffer.byteLength(body, "utf8"),
+      revision: data && (data.updated_at || data.revision),
+    };
   } catch (e) {
     return { ok: false, reason: e && e.name === "AbortError" ? "api_timeout" : String(e && e.message ? e.message : e) };
   } finally {
     to.clear();
   }
+}
+
+/** Chaves operacionais enviadas em pedaços (append-only). Espelhos portal_* omitidos. */
+const APPEND_UPLOAD_KEYS = [
+  "dk_clientes_cadastro",
+  "dk_veiculos_cadastro",
+  "dk_locacoes_cadastro",
+  "dk_funcionarios_access",
+  "dk_manutencoes_cadastro",
+  "dk_manutencoes_rapidas_v1",
+  "dk_pagamentos_auditoria_v1",
+  "dk_financeiro_ceo_despesas_v1",
+  "dk_financeiro_despesas_v1",
+  "dk_financeiro_ceo_fontes_v1",
+  "dk_financeiro_ceo_cartoes_v1",
+  "dk_financeiro_ceo_situacao_pag_v1",
+  "dk_portal_checklist_movimentacoes_v1",
+  "dk_portal_setor_movimentacoes_v1",
+  "dk_cliente_notificacoes",
+  "dk_audit_log",
+  /* históricos/docs pesados por último (mais demorados) */
+  "dk_portal_checklist_historico_v1",
+  "dk_cliente_docs_v1",
+  "dk_patrimonio_crlv_v1",
+  "dk_documentos_deposito_v1",
+];
+
+const MAX_UPLOAD_BYTES = 1_800_000;
+
+function byteLen(value) {
+  return Buffer.byteLength(JSON.stringify(value), "utf8");
+}
+
+/**
+ * Parte o payload local em lotes &lt; ~2.8MB.
+ * Cada lote é fundido na nuvem (neverLose) — lotes parciais NÃO apagam o resto.
+ */
+function buildAppendOnlyChunks(localPayload) {
+  const src = localPayload && typeof localPayload === "object" ? localPayload : {};
+  const chunks = [];
+  let current = {};
+  let currentBytes = 64;
+
+  function flush() {
+    if (!Object.keys(current).length) return;
+    chunks.push(current);
+    current = {};
+    currentBytes = 64;
+  }
+
+  function addPair(key, value) {
+    const piece = { [key]: value };
+    const n = byteLen(piece);
+    if (n > MAX_UPLOAD_BYTES && Array.isArray(value)) {
+      flush();
+      let slice = [];
+      let sliceBytes = 64;
+      for (const item of value) {
+        const itemBytes = byteLen(item) + 8;
+        if (slice.length && sliceBytes + itemBytes > MAX_UPLOAD_BYTES) {
+          chunks.push({ [key]: slice });
+          slice = [];
+          sliceBytes = 64;
+        }
+        slice.push(item);
+        sliceBytes += itemBytes;
+      }
+      if (slice.length) chunks.push({ [key]: slice });
+      return;
+    }
+    if (Object.keys(current).length && currentBytes + n > MAX_UPLOAD_BYTES) flush();
+    current[key] = value;
+    currentBytes += n;
+  }
+
+  for (const key of APPEND_UPLOAD_KEYS) {
+    if (!Object.prototype.hasOwnProperty.call(src, key)) continue;
+    const value = src[key];
+    if (value == null) continue;
+    if (Array.isArray(value) && value.length === 0) continue;
+    addPair(key, value);
+  }
+
+  flush();
+
+  /* flags leves (não listas) no último lote */
+  const flags = {};
+  for (const k of Object.keys(src)) {
+    if (APPEND_UPLOAD_KEYS.includes(k)) continue;
+    if (k.startsWith("dk_portal_") && (k.includes("clientes") || k.includes("veiculos") || k.includes("locacoes"))) {
+      continue;
+    }
+    const v = src[k];
+    if (v == null) continue;
+    if (Array.isArray(v) || (typeof v === "object" && byteLen(v) > 50_000)) continue;
+    flags[k] = v;
+  }
+  if (Object.keys(flags).length) {
+    if (chunks.length) {
+      const last = chunks[chunks.length - 1];
+      if (byteLen(last) + byteLen(flags) < MAX_UPLOAD_BYTES) {
+        Object.assign(last, flags);
+      } else {
+        chunks.push(flags);
+      }
+    } else {
+      chunks.push(flags);
+    }
+  }
+
+  return chunks;
+}
+
+async function pushChunkedAppendOnly(saved, baseRevision) {
+  if (!token) return { ok: false, reason: "token_missing", okChunks: 0, failChunks: 0 };
+  const chunks = buildAppendOnlyChunks(saved && saved.payload);
+  if (!chunks.length) return { ok: true, okChunks: 0, failChunks: 0, reason: "nothing_to_send" };
+
+  log("api POST append-only em " + chunks.length + " lote(s) (nunca replace)");
+  let okChunks = 0;
+  let failChunks = 0;
+  let rev = baseRevision || undefined;
+  const updatedAt = String((saved && saved.updated_at) || new Date().toISOString());
+
+  for (let i = 0; i < chunks.length; i++) {
+    const payload = chunks[i];
+    const keys = Object.keys(payload);
+    let u = await pushToOfficialApi({
+      payload,
+      updated_at: updatedAt,
+      base_revision: rev,
+      useBaseRevision: Boolean(rev),
+    });
+    for (let attempt = 0; attempt < 2 && !u.ok; attempt++) {
+      if (u.detail === "revisao_conflito") {
+        const fresh = (u.data && (u.data.updated_at || u.data.revision)) || null;
+        if (!fresh) {
+          try {
+            const got = await pullFromOfficialApi();
+            if (got.ok && got.row) rev = got.row.updated_at || rev;
+          } catch {
+            /* ignore */
+          }
+        } else {
+          rev = fresh;
+        }
+        log("  lote " + (i + 1) + " revisao_conflito → retry com baseRev=" + (rev || "-"));
+      } else if (u.detail === "locacoes_write_busy" || /_busy$/i.test(String(u.detail || ""))) {
+        log("  lote " + (i + 1) + " ocupado (" + u.detail + ") → espera 8s e tenta de novo");
+        await new Promise((r) => setTimeout(r, 8000));
+      } else {
+        break;
+      }
+      u = await pushToOfficialApi({
+        payload,
+        updated_at: new Date().toISOString(),
+        base_revision: rev,
+        useBaseRevision: Boolean(rev),
+      });
+    }
+    if (u.ok) {
+      okChunks += 1;
+      if (u.revision) rev = u.revision;
+      log(
+        "  lote " +
+          (i + 1) +
+          "/" +
+          chunks.length +
+          " ok keys=" +
+          keys.join(",") +
+          " bytes=" +
+          (u.bytes || "?")
+      );
+    } else {
+      failChunks += 1;
+      log(
+        "  lote " +
+          (i + 1) +
+          "/" +
+          chunks.length +
+          " FALHOU " +
+          u.reason +
+          (u.detail ? " " + u.detail : "") +
+          " keys=" +
+          keys.join(",") +
+          " bytes=" +
+          (u.bytes || byteLen({ payload, mode: "append_only" }))
+      );
+    }
+  }
+  return { ok: failChunks === 0 && okChunks > 0, okChunks, failChunks, revision: rev };
 }
 
 async function pingLocal() {
@@ -655,22 +943,36 @@ function wantsExplicitPull() {
 async function pushLocalToCloud(saved) {
   let redisOk = false;
   let apiOk = false;
-  if (kvUrl && kvToken) {
-    try {
-      const u = await pushToUpstash(saved);
-      log("upstash SET: " + (u.ok ? "ok" : u.reason));
-      redisOk = Boolean(u && u.ok);
-    } catch (e) {
-      log("upstash SET erro: " + (e && e.message ? e.message : e));
-    }
-  } else {
-    log("AVISO: sem KV_REST_API_* — upload Redis pulado");
-  }
 
+  const upload = await buildAppendOnlyUpload(saved);
+  log(
+    "upload append-only: cloud=" +
+      (upload.cloudHadPayload ? upload.cloudSource || "sim" : "vazia") +
+      " merge→ cli=" +
+      upload.cli +
+      " loc=" +
+      upload.loc +
+      " authSecrets=" +
+      upload.authSecrets +
+      " baseRev=" +
+      (upload.base_revision || "-")
+  );
+
+  /*
+   * Regra do titular: NADA na nuvem pode ser apagado pelo que o servidor envia.
+   * Envio em lotes append-only; a API oficial funde com neverLoseCadastroPayload.
+   * Nunca mode=replace. Nunca SET Redis com blob que substitua a nuvem sem merge.
+   */
   if (token) {
     try {
-      const u = await pushToOfficialApi(saved);
-      log("api POST: " + (u.ok ? "ok" : u.reason + (u.detail ? " " + u.detail : "")));
+      const u = await pushChunkedAppendOnly(saved, upload.base_revision);
+      log(
+        "api append-only: okLotes=" +
+          u.okChunks +
+          " falhas=" +
+          u.failChunks +
+          (u.ok ? " OK" : " PARCIAL/FALHA")
+      );
       apiOk = Boolean(u && u.ok);
     } catch (e) {
       log("api POST erro: " + (e && e.message ? e.message : e));
@@ -678,7 +980,16 @@ async function pushLocalToCloud(saved) {
   } else {
     log("AVISO: sem DK_PORTAL_SYNC_TOKEN — upload API pulado");
   }
-  return { redisOk, apiOk };
+
+  if (apiOk) {
+    log("redis: atualizado pela API oficial (append-only; sem SET cego do servidor)");
+    redisOk = true;
+  } else if (kvUrl && kvToken) {
+    log("AVISO: API falhou — NÃO faço SET Redis completo (evita apagar/estourar). Nuvem intacta.");
+  } else if (!kvUrl || !kvToken) {
+    log("AVISO: sem KV_REST_API_*");
+  }
+  return { redisOk, apiOk, upload };
 }
 
 /** Modo padrão (hora a hora): só sobe o servidor para a nuvem. */
