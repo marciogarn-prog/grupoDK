@@ -804,6 +804,33 @@
       }
     },
     {
+      "id": "relatorio-rotatividade-cor-plano-e-fim",
+      "descricao": "No Relatório de rotatividade, a fonte do protocolo nas novas locações segue o plano (azul=DK Minha Moto, verde=DK Meu Transporte moto, marrom=DK Meu Transporte carro). Protocolo finalizado fica vermelho e, abaixo do número, mostra (fim=DD-MM-YY=Ndias) com a data fim e os dias ativos.",
+      "ficheiros": {
+        "portal-locadora-ui.js": [
+          "portalRotatividadeProtoPlanoClasse",
+          "portalMetaFimRotatividade",
+          "portal-rotatividade-proto--azul",
+          "portal-rotatividade-proto--verde",
+          "portal-rotatividade-proto--marrom",
+          "portal-rotatividade-proto--vermelho",
+          "portal-rotatividade-row__proto-meta",
+          "fimMeta"
+        ],
+        "styles.css": [
+          "portal-rotatividade-proto--azul",
+          "portal-rotatividade-proto--verde",
+          "portal-rotatividade-proto--marrom",
+          "portal-rotatividade-proto--vermelho",
+          "portal-rotatividade-row__proto-meta"
+        ],
+        "dk-relatorio-operacao-pdf.js": [
+          "portal-rotatividade-proto--azul",
+          "portal-rotatividade-row__proto-meta"
+        ]
+      }
+    },
+    {
       "id": "relatorio-inatividade-operacao",
       "descricao": "No menu Operação, abaixo de Relatório de rotatividade: Relatório de inatividade no mesmo padrão (dois calendários, Atualizar relatório, resumo e folha por dia). Em cada data lista as placas da frota que não estavam vinculadas a nenhum protocolo.",
       "ficheiros": {
@@ -4008,6 +4035,79 @@
           "portal-lanc-avulso-workspace__hist",
           "portal-locacao-pendencias",
           "portal-locacao-manut-pendente"
+        ]
+      }
+    },
+    {
+      "id": "manutencao-cliente-atividades-dia-relatorio",
+      "descricao": "No Lançamento de manutenção, enquanto a busca ainda não foi feita: abaixo dos botões Confirmar pesquisa / Limpar dados ficam as ATIVIDADES DO DIA (executor, hora, cliente, placa, tipo e valor) e o bloco Relatório de manutenção por período com calendário de data início, calendário de data fim e botão Gerar relatório.",
+      "ficheiros": {
+        "index.html": [
+          "operacaoManutClientePreBusca",
+          "operacaoManutClienteDiaLog",
+          "ATIVIDADES DO DIA",
+          "operacaoManutClienteRelPeriodo",
+          "operacaoManutClienteRelInicio",
+          "operacaoManutClienteRelFim",
+          "operacaoManutClienteRelGerarBtn",
+          "Gerar relatório"
+        ],
+        "portal-manutencao-cliente.js": [
+          "renderAtividadesDia",
+          "syncPreBusca",
+          "gerarRelatorioPeriodo",
+          "operacaoManutClienteRelGerarBtn",
+          "collectAtividadesDia"
+        ],
+        "styles.css": [
+          "portal-manut-cliente-prebusca"
+        ]
+      }
+    },
+    {
+      "id": "lancamento-multa-atividades-dia-relatorio",
+      "descricao": "No Lançamento de multa, enquanto a busca ainda não foi feita: abaixo dos botões Confirmar pesquisa / Limpar dados ficam as ATIVIDADES DO DIA (executor, hora, cliente, placa, tipo e valor) e o bloco Relatório de multa por período com calendário de data início, calendário de data fim e botão Gerar relatório — o mesmo padrão do Lançamento de manutenção.",
+      "ficheiros": {
+        "index.html": [
+          "operacaoLancMultaPreBusca",
+          "operacaoLancMultaDiaLog",
+          "ATIVIDADES DO DIA",
+          "operacaoLancMultaRelPeriodo",
+          "operacaoLancMultaRelInicio",
+          "operacaoLancMultaRelFim",
+          "operacaoLancMultaRelGerarBtn",
+          "Gerar relatório"
+        ],
+        "portal-lancamento-multa.js": [
+          "renderAtividadesDia",
+          "syncPreBusca",
+          "gerarRelatorioPeriodo",
+          "operacaoLancMultaRelGerarBtn",
+          "collectAtividadesDia"
+        ],
+        "styles.css": [
+          "portal-manut-cliente-prebusca"
+        ]
+      }
+    },
+    {
+      "id": "veiculo-relatorio-geral-lista-plana",
+      "descricao": "No Cadastro de veículo, além de Gerar relatório (com grupos Ativo/Inativo/Carros/Motos), existe Gerar relatório geral: lista contínua com uma linha por placa, sem separar em grupos, mantendo o relatório atual.",
+      "ficheiros": {
+        "index.html": [
+          "operacaoVeiculoGerarRelatorioBtn",
+          "operacaoVeiculoGerarRelatorioGeralBtn",
+          "Gerar relatório geral"
+        ],
+        "portal-locadora-ui.js": [
+          "getPortalRelatorioVeiculoGeralContext",
+          "buildPortalRelatorioVeiculoGeralLista",
+          "veiculos-geral",
+          "Relatório geral da frota",
+          "geral: true"
+        ],
+        "styles.css": [
+          "portal-relatorio-veiculos-geral"
         ]
       }
     }
