@@ -141,7 +141,9 @@
           "portal-lanc-pesquisa-linha__fim",
           "portalCoerceDataFimBr"
         ],
-        "styles.css": ["portal-lanc-pesquisa-linha__fim"]
+        "styles.css": [
+          "portal-lanc-pesquisa-linha__fim"
+        ]
       }
     },
     {
@@ -758,7 +760,9 @@
           "operacao-inline-form--rodar-mouse",
           "a bola do mouse move o conteúdo"
         ],
-        "index.html": ["operacao-inline-form--rodar-mouse"]
+        "index.html": [
+          "operacao-inline-form--rodar-mouse"
+        ]
       }
     },
     {
@@ -844,6 +848,33 @@
         ],
         "dk-relatorio-operacao-pdf.js": [
           "portal-rotatividade-row__op"
+        ]
+      }
+    },
+    {
+      "id": "relatorio-rotatividade-cor-plano-e-fim",
+      "descricao": "No Relatório de rotatividade, a fonte do protocolo nas novas locações segue o plano (azul=DK Minha Moto, verde=DK Meu Transporte moto, marrom=DK Meu Transporte carro). Protocolo finalizado fica vermelho e, abaixo do número, mostra (fim=DD-MM-YY=Ndias) com a data fim e os dias ativos.",
+      "ficheiros": {
+        "portal-locadora-ui.js": [
+          "portalRotatividadeProtoPlanoClasse",
+          "portalMetaFimRotatividade",
+          "portal-rotatividade-proto--azul",
+          "portal-rotatividade-proto--verde",
+          "portal-rotatividade-proto--marrom",
+          "portal-rotatividade-proto--vermelho",
+          "portal-rotatividade-row__proto-meta",
+          "fimMeta"
+        ],
+        "styles.css": [
+          "portal-rotatividade-proto--azul",
+          "portal-rotatividade-proto--verde",
+          "portal-rotatividade-proto--marrom",
+          "portal-rotatividade-proto--vermelho",
+          "portal-rotatividade-row__proto-meta"
+        ],
+        "dk-relatorio-operacao-pdf.js": [
+          "portal-rotatividade-proto--azul",
+          "portal-rotatividade-row__proto-meta"
         ]
       }
     },

@@ -5060,21 +5060,10 @@
           if (senhaEl) senhaEl.disabled = true;
           if (loginFeedback) {
             loginFeedback.classList.remove("portal-feedback--error");
-            loginFeedback.textContent = "CPF validado. A baixar o banco do servidor…";
+            loginFeedback.textContent = "CPF validado. A abrir…";
           }
           let syncOk = false;
           try {
-            const sync =
-              typeof window.__DK_hydrateCadastrosRedeInterna === "function"
-                ? await window.__DK_hydrateCadastrosRedeInterna({
-                    force: true,
-                    onStatus: (t) => {
-                      if (loginFeedback) loginFeedback.textContent = String(t || "");
-                    },
-                  })
-                : typeof window.__DK_resumeCloudSyncAfterRemoteLogin === "function"
-                  ? await window.__DK_resumeCloudSyncAfterRemoteLogin()
-                  : { ok: false, reason: "sem_sync" };
             const countKey = (key) => {
               try {
                 if (typeof loadCadastro === "function") return (loadCadastro(key) || []).length;
@@ -5085,39 +5074,53 @@
                 return 0;
               }
             };
-            const vei = Math.max(
-              Number(sync && sync.veiculos != null ? sync.veiculos : 0),
-              countKey(typeof CAD_VEICULOS_KEY !== "undefined" ? CAD_VEICULOS_KEY : "dk_veiculos_cadastro")
-            );
-            const cli = Math.max(
-              Number(sync && sync.clientes != null ? sync.clientes : 0),
-              countKey(typeof CAD_CLIENTES_KEY !== "undefined" ? CAD_CLIENTES_KEY : "dk_clientes_cadastro")
-            );
-            const loc = Math.max(
-              Number(sync && sync.locacoes != null ? sync.locacoes : 0),
-              countKey(typeof CAD_LOCACOES_KEY !== "undefined" ? CAD_LOCACOES_KEY : "dk_locacoes_cadastro")
-            );
-            const temDados = sync && sync.ok !== false && vei > 0 && cli > 0;
-            if (!temDados) {
+            let vei = countKey(typeof CAD_VEICULOS_KEY !== "undefined" ? CAD_VEICULOS_KEY : "dk_veiculos_cadastro");
+            let cli = countKey(typeof CAD_CLIENTES_KEY !== "undefined" ? CAD_CLIENTES_KEY : "dk_clientes_cadastro");
+            let loc = countKey(typeof CAD_LOCACOES_KEY !== "undefined" ? CAD_LOCACOES_KEY : "dk_locacoes_cadastro");
+            /* Já tem cópia local: entra já. Atualiza listas leves em fundo (sem snapshot 10MB). */
+            if (vei > 0 && cli > 0) {
+              syncOk = true;
               if (loginFeedback) {
-                loginFeedback.classList.add("portal-feedback--error");
-                loginFeedback.textContent =
-                  sync && sync.ok === false
-                    ? "Não foi possível sincronizar com o servidor. Verifique a rede DK e tente de novo."
-                    : `Servidor sem cadastros úteis (clientes=${cli}, veículos=${vei}). Não é possível entrar.`;
+                loginFeedback.textContent = `A abrir · ${cli} clientes · ${vei} veículos · ${loc} locações…`;
               }
-              return;
+              if (typeof window.__DK_puxarListasLevesServidorLocal === "function") {
+                void window.__DK_puxarListasLevesServidorLocal({ silent: true }).catch((e) =>
+                  console.warn("[DK portal] refresh leve pós-login", e)
+                );
+              }
+            } else {
+              if (loginFeedback) loginFeedback.textContent = "A carregar cadastros do servidor local…";
+              const sync =
+                typeof window.__DK_puxarListasLevesServidorLocal === "function"
+                  ? await window.__DK_puxarListasLevesServidorLocal({ silent: false })
+                  : typeof window.__DK_hydrateCadastrosRedeInterna === "function"
+                    ? await window.__DK_hydrateCadastrosRedeInterna({ force: true })
+                    : { ok: false, reason: "sem_sync" };
+              vei = Math.max(Number(sync && sync.veiculos != null ? sync.veiculos : 0), countKey("dk_veiculos_cadastro"));
+              cli = Math.max(Number(sync && sync.clientes != null ? sync.clientes : 0), countKey("dk_clientes_cadastro"));
+              loc = Math.max(Number(sync && sync.locacoes != null ? sync.locacoes : 0), countKey("dk_locacoes_cadastro"));
+              const temDados = sync && sync.ok !== false && vei > 0 && cli > 0;
+              if (!temDados) {
+                if (loginFeedback) {
+                  loginFeedback.classList.add("portal-feedback--error");
+                  loginFeedback.textContent =
+                    sync && sync.ok === false
+                      ? "Não foi possível ligar ao servidor local. Verifique a rede DK."
+                      : `Servidor sem cadastros úteis (clientes=${cli}, veículos=${vei}). Não é possível entrar.`;
+                }
+                return;
+              }
+              if (loginFeedback) {
+                loginFeedback.textContent = `Pronto · ${cli} clientes · ${vei} veículos · ${loc} locações.`;
+              }
+              syncOk = true;
             }
-            if (loginFeedback) {
-              loginFeedback.textContent = `Banco pronto · ${cli} clientes · ${vei} veículos · ${loc} locações. A abrir…`;
-            }
-            syncOk = true;
           } catch (eSync) {
             console.warn("[DK portal] sync login local", eSync);
             if (loginFeedback) {
               loginFeedback.classList.add("portal-feedback--error");
               loginFeedback.textContent =
-                "Falha ao baixar o banco do servidor. Verifique a rede e tente de novo.";
+                "Falha ao carregar do servidor local. Verifique a rede e tente de novo.";
             }
             return;
           } finally {
@@ -5986,8 +5989,14 @@
       };
     }
 
-    /* 4.1 — Ativo disponível: protocol activo mantém-se, mas a placa já saiu da manutenção. */
-    if (veiculo && portalNormDisponivelCategoria(veiculo) === "ativo-disponivel") {
+    /* 4.1 — Ativo disponível: protocol activo mantém-se, mas a placa já saiu da manutenção.
+       Ignora se a devolução já foi formalizada (senão a placa fica presa no 4.1). */
+    const manut41Pendente = portalFindManutencaoAtivoDisponivel(plateKey);
+    if (
+      veiculo &&
+      portalNormDisponivelCategoria(veiculo) === "ativo-disponivel" &&
+      manut41Pendente
+    ) {
       return {
         ok: true,
         placa: plateKey,
@@ -5998,26 +6007,27 @@
         veiculo,
       };
     }
-    /* Fallback: manutenção fechada para 4.1 sem marca no veículo (cura na próxima grelha). */
-    if (typeof loadCadastro === "function" && typeof CAD_MANUTENCOES_KEY !== "undefined") {
-      const manuts = loadCadastro(CAD_MANUTENCOES_KEY) || [];
-      const hit41 = [...manuts].reverse().find(
-        (m) =>
-          portalNkPlate(m?.placa) === plateKey &&
-          String(m?.destinoPortal || "").trim() === "ativo-disponivel" &&
-          String(m?.dataRealSaida || "").trim()
-      );
-      if (hit41 && !getPortalPlacasEmManutencaoSet().has(plateKey)) {
-        return {
-          ok: true,
-          placa: plateKey,
-          grupo: "disponiveis",
-          sub: "ativo-disponivel",
-          corCls: "ativo-disponivel",
-          label: "DISPONÍVEIS → 4.1 — Ativo disponível",
-          veiculo,
-        };
+    /* Marca stale no veículo após formalizar: limpa e segue para Locados. */
+    if (veiculo && portalNormDisponivelCategoria(veiculo) === "ativo-disponivel" && !manut41Pendente) {
+      try {
+        portalClearVeiculoMarcadoresDisponivel(plateKey);
+        if (typeof refreshOperacaoVeiculoPlacasCache === "function") refreshOperacaoVeiculoPlacasCache();
+      } catch {
+        /* ignore */
       }
+      veiculo = typeof getVehicleMapByPlate === "function" ? getVehicleMapByPlate()?.get(plateKey) || veiculo : veiculo;
+    }
+    /* Fallback: manutenção fechada para 4.1 sem marca no veículo (só se ainda não formalizou). */
+    if (manut41Pendente && !getPortalPlacasEmManutencaoSet().has(plateKey)) {
+      return {
+        ok: true,
+        placa: plateKey,
+        grupo: "disponiveis",
+        sub: "ativo-disponivel",
+        corCls: "ativo-disponivel",
+        label: "DISPONÍVEIS → 4.1 — Ativo disponível",
+        veiculo,
+      };
     }
 
     /* Locação/protocolo activo vence marca «Disponíveis» stale no cadastro de veículos. */
@@ -6425,9 +6435,50 @@
     openManutencaoDisponivelSub("reserva-operacao");
   }
 
-  function openManutencaoEmManutencaoSub(subRaw) {
+  /** Placa a abrir no check-list após devolução 4.1 / 4 (evita mostrar a grelha toda da Triagem). */
+  let portalManutFocusPlacaPendente = "";
+  let portalManutFocusOrigemDevolucao = "";
+
+  function portalAbrirChecklistPlacaFocada(placaRaw, opts) {
+    const placa = portalNkPlate(placaRaw);
+    if (!placa) return { ok: false };
+    const origem = portalNkPlate(opts?.origemDevolucao || portalManutFocusOrigemDevolucao || "");
+    const grid =
+      document.getElementById("portalManutencaoPlacasGrid") ||
+      document.getElementById("portalOficinaPropriaPlacasGrid");
+    /* Esconde a grelha de outras placas — o operador veio de uma devolução concreta. */
+    if (grid) {
+      grid.classList.add("hidden");
+      grid.hidden = true;
+    }
+    const inp = document.getElementById("portalChecklistPlacaInput");
+    if (inp) inp.value = placa;
+    const loaded = portalCarregarChecklistPorPlaca(placa);
+    const msgEl = document.getElementById("portalChecklistLoadMsg");
+    const leadEl = document.getElementById("portalChecklistLeadManutencao");
+    if (loaded && loaded.ok) {
+      portalManutFocusPlacaPendente = "";
+      if (msgEl) {
+        msgEl.textContent = origem
+          ? `Check-list da reserva ${placa} (devolução de ${origem}). Preencha e grave.`
+          : `Check-list da placa ${placa}. Preencha e grave.`;
+      }
+      if (leadEl && origem) {
+        leadEl.textContent = `Triagem da reserva ${placa} após devolver ${origem} ao cliente. Não misturar com outras placas.`;
+      }
+    } else if (msgEl && !String(msgEl.textContent || "").trim()) {
+      msgEl.textContent = `Não foi possível abrir o check-list da placa ${placa}.`;
+    }
+    return loaded || { ok: false };
+  }
+
+  function openManutencaoEmManutencaoSub(subRaw, opts) {
     portalOperacaoOnScreenChange();
     const sub = MANUT_EM_MANUT_SUB_META[subRaw] ? subRaw : "triagem";
+    const focusPlaca = portalNkPlate(opts?.focusPlaca || "");
+    const origemDevolucao = portalNkPlate(opts?.origemDevolucao || "");
+    portalManutFocusPlacaPendente = focusPlaca;
+    portalManutFocusOrigemDevolucao = origemDevolucao;
     portalManutEmManutSubAtivo = sub;
     portalRefreshOperacaoLocal();
     hideManutencaoInlineFormsCore();
@@ -6440,7 +6491,12 @@
     const titleEl = document.getElementById("manutencao-title-em-manutencao");
     const leadEl = document.getElementById("portalChecklistLeadManutencao");
     if (titleEl) titleEl.textContent = meta.title;
-    if (leadEl) leadEl.textContent = meta.lead;
+    if (leadEl) {
+      leadEl.textContent =
+        focusPlaca && origemDevolucao
+          ? `Triagem da reserva ${focusPlaca} após devolver ${origemDevolucao}.`
+          : meta.lead;
+    }
     document.getElementById("portalSetorRelatorioBtnManutencao")?.setAttribute("data-setor-relatorio", sub);
     portalAttachChecklistWorkspace("manutencao");
     const mount = document.getElementById("portalChecklistMount");
@@ -6449,14 +6505,22 @@
       portalEnsureChecklistUiBuilt();
       mount?.classList.add("hidden");
       document.getElementById("portalChecklistFotosGrid")?.classList.add("hidden");
-      portalRefreshManutencaoPlacasGrid(true);
+      if (focusPlaca) {
+        /* Não montar a grelha inteira: ir direto ao check-list da placa certa. */
+        portalRefreshManutencaoPlacasGrid(false);
+        window.setTimeout(() => {
+          portalAbrirChecklistPlacaFocada(focusPlaca, { origemDevolucao });
+        }, 40);
+      } else {
+        portalRefreshManutencaoPlacasGrid(true);
+      }
     } else {
       mount?.classList.add("hidden");
       document.getElementById("portalChecklistFotosGrid")?.classList.add("hidden");
       portalRefreshManutencaoPlacasGrid(false);
     }
     /* Pull canónico primeiro; migração local só depois (evita inflar oficina só neste PC). */
-    void portalPullManutencoesQuadroAoAbrir();
+    void portalPullManutencoesQuadroAoAbrir({ preserveFocusPlaca: focusPlaca, origemDevolucao });
     window.setTimeout(() => {
       if (usesGrid) return;
       const inp = document.getElementById("portalChecklistPlacaInput");
@@ -8333,8 +8397,10 @@
   }
 
   /** Download do quadro de manutenções/veículos da nuvem (union) e refresca as grelhas. */
-  function portalPullManutencoesQuadroAoAbrir() {
+  function portalPullManutencoesQuadroAoAbrir(opts) {
     /* Pacote do dia sozinho deixava PWA com 1 placa e o CEO com dezenas — força quadro completo. */
+    const preserveFocus = portalNkPlate(opts?.preserveFocusPlaca || portalManutFocusPlacaPendente || "");
+    const origemDevolucao = portalNkPlate(opts?.origemDevolucao || portalManutFocusOrigemDevolucao || "");
     const pullOps =
       typeof window.__DK_pullCadastroOperacionalFromCloud === "function"
         ? window.__DK_pullCadastroOperacionalFromCloud()
@@ -8347,7 +8413,12 @@
           portalMigrateManutencaoEntradaParaTriagem();
           refreshPortalChecklistPlacasAtivasCache();
           if (typeof refreshOperacaoVeiculoPlacasCache === "function") refreshOperacaoVeiculoPlacasCache();
-          if (portalChecklistUsesPlacasGrid()) portalRefreshManutencaoPlacasGrid(true);
+          if (preserveFocus) {
+            /* Não repintar a grelha inteira por cima do check-list focado pós-devolução. */
+            portalAbrirChecklistPlacaFocada(preserveFocus, { origemDevolucao });
+          } else if (portalChecklistUsesPlacasGrid()) {
+            portalRefreshManutencaoPlacasGrid(true);
+          }
           const dispOpen = !document.getElementById("manutencaoInlineDisponiveis")?.classList.contains("hidden");
           if (dispOpen) portalRefreshManutencaoDisponiveisPlacas();
           portalHealAtivoDisponivelFromManutencoes();
@@ -8944,14 +9015,23 @@
     return { ok: found, found, placa: plateKey };
   }
 
+  /** Manutenção em 4.1 ainda à espera de «Formalizar devolução». */
+  function portalManutencao41PendenteDevolucao(m) {
+    if (!m || typeof m !== "object") return false;
+    if (String(m.destinoPortal || "").trim() !== "ativo-disponivel") return false;
+    if (!String(m.dataRealSaida || "").trim()) return false;
+    if (m.devolucaoFormalizada === true) return false;
+    if (Number(m.devolvidoEm || 0) > 0) return false;
+    return true;
+  }
+
   /** Recupera placas liberadas para 4.1 cuja marca no veículo se perdeu. */
   function portalHealAtivoDisponivelFromManutencoes() {
     if (typeof loadCadastro !== "function" || typeof CAD_MANUTENCOES_KEY === "undefined") return;
     const manutAtivas = getPortalPlacasEmManutencaoSet();
     const manuts = loadCadastro(CAD_MANUTENCOES_KEY) || [];
     manuts.forEach((m) => {
-      if (String(m?.destinoPortal || "").trim() !== "ativo-disponivel") return;
-      if (!String(m?.dataRealSaida || "").trim()) return;
+      if (!portalManutencao41PendenteDevolucao(m)) return;
       const pl = portalNkPlate(m.placa);
       if (!pl || manutAtivas.has(pl)) return;
       const vmap = typeof getVehicleMapByPlate === "function" ? getVehicleMapByPlate() : null;
@@ -9031,10 +9111,7 @@
       return null;
     }
     const rows = (loadCadastro(CAD_MANUTENCOES_KEY) || []).filter(
-      (m) =>
-        portalNkPlate(m?.placa) === placaKey &&
-        String(m?.destinoPortal || "").trim() === "ativo-disponivel" &&
-        String(m?.dataRealSaida || "").trim()
+      (m) => portalNkPlate(m?.placa) === placaKey && portalManutencao41PendenteDevolucao(m)
     );
     if (!rows.length) return null;
     rows.sort((a, b) => Number(b.updatedAt || b.id || 0) - Number(a.updatedAt || a.id || 0));
@@ -9073,8 +9150,7 @@
     });
     if (typeof loadCadastro === "function" && typeof CAD_MANUTENCOES_KEY !== "undefined") {
       (loadCadastro(CAD_MANUTENCOES_KEY) || []).forEach((m) => {
-        if (String(m?.destinoPortal || "").trim() !== "ativo-disponivel") return;
-        if (!String(m?.dataRealSaida || "").trim()) return;
+        if (!portalManutencao41PendenteDevolucao(m)) return;
         const pl = portalNkPlate(m.placa);
         if (!pl || seen.has(pl)) return;
         const vmap = typeof getVehicleMapByPlate === "function" ? getVehicleMapByPlate() : null;
@@ -9200,20 +9276,24 @@
     if (!protocolo) protocolo = portalGerarProtocoloManutencao();
     if (typeof loadCadastro === "function" && typeof saveCadastro === "function" && typeof CAD_MANUTENCOES_KEY !== "undefined") {
       const manuts = loadCadastro(CAD_MANUTENCOES_KEY);
-      const idx = manuts.findIndex(
-        (m) =>
-          portalNkPlate(m?.placa) === placaKey &&
-          String(m?.destinoPortal || "").trim() === "ativo-disponivel" &&
-          String(m?.dataRealSaida || "").trim()
-      );
-      if (idx >= 0) {
-        manuts[idx] = {
-          ...manuts[idx],
-          protocoloManutencao: protocolo,
-          devolvidoEm: Date.now(),
+      let mudou = false;
+      const agora = Date.now();
+      for (let i = 0; i < manuts.length; i += 1) {
+        const m = manuts[i];
+        if (portalNkPlate(m?.placa) !== placaKey) continue;
+        if (String(m?.destinoPortal || "").trim() !== "ativo-disponivel") continue;
+        if (!String(m?.dataRealSaida || "").trim()) continue;
+        manuts[i] = {
+          ...m,
+          protocoloManutencao: String(m?.protocoloManutencao || "").trim() || protocolo,
+          devolvidoEm: agora,
           devolucaoFormalizada: true,
-          updatedAt: Date.now(),
+          destinoPortal: "devolvido-cliente",
+          updatedAt: agora,
         };
+        mudou = true;
+      }
+      if (mudou) {
         saveCadastro(CAD_MANUTENCOES_KEY, manuts, { bypassImmutabilidadeCadastro: true, allowShrink: true });
       }
     }
@@ -9309,19 +9389,17 @@
       }
       if (msg) {
         msg.textContent = r.placaReserva
-          ? `Devolução de ${r.placa} formalizada (prot. ${r.protocolo}). Reserva ${r.placaReserva} enviada para Triagem — preencha o check-list.`
+          ? `Devolução de ${r.placa} formalizada (prot. ${r.protocolo}). A abrir check-list da reserva ${r.placaReserva}…`
           : `Devolução de ${r.placa} formalizada (prot. ${r.protocolo}).${r.reservaNaoDisponibilizada ? " Sem veículo reserva." : ""}`;
       }
       if (inp) inp.value = "";
       portalSyncDevolucao41UiFromPlaca("");
       portalRefreshManutencaoDisponiveisPlacas();
       if (r.placaReserva && r.triagemReserva?.ok) {
-        openManutencaoEmManutencaoSub("triagem");
-        window.setTimeout(() => {
-          const pin = document.getElementById("portalChecklistPlacaInput");
-          if (pin) pin.value = r.placaReserva;
-          portalCarregarChecklistPorPlaca(r.placaReserva);
-        }, 80);
+        openManutencaoEmManutencaoSub("triagem", {
+          focusPlaca: r.placaReserva,
+          origemDevolucao: r.placa,
+        });
       }
     });
   }
@@ -9712,16 +9790,18 @@
       portalCloseDevolverClienteModal();
       portalRefreshManutencaoDisponiveisPlacas();
       refreshPortalChecklistPlacasAtivasCache();
-      if (typeof portalRefreshManutencaoPlacasGrid === "function") {
-        portalRefreshManutencaoPlacasGrid(true);
-      }
-      if (typeof openManutencaoLocadoSub === "function" && r.plano) {
-        openManutencaoLocadoSub(r.plano);
-      }
       const ext = document.getElementById("portalDisponiveisPlacasMsg");
       if (ext) {
         const tri = r.triagemReserva?.ok ? ` Reserva ${r.placaReserva} → Triagem.` : "";
         ext.textContent = `${r.placa} devolvida ao cliente (${r.planoLabel}).${tri}`;
+      }
+      if (r.placaReserva && r.triagemReserva?.ok) {
+        openManutencaoEmManutencaoSub("triagem", {
+          focusPlaca: r.placaReserva,
+          origemDevolucao: r.placa,
+        });
+      } else if (typeof openManutencaoLocadoSub === "function" && r.plano) {
+        openManutencaoLocadoSub(r.plano);
       }
     });
   }
@@ -18554,6 +18634,17 @@
     /* Comparação cancelada por uma nova: a nova geração conclui a mensagem. */
     if (sync?.cancelado) return;
     if (sync?.geracao != null && sync.geracao !== portalClienteMsgGeracao) return;
+    /* APP offline: nunca mensagem «diferentes da nuvem» — zero contacto com a nuvem. */
+    if (window.DK_MODO_LOCAL === true || window.__DK_SYNC_LOCAL_SERVER === true || sync?.localOnly) {
+      portalFecharAvisoNuvemCliente();
+      portalMsgCliente(
+        sync?.iguais
+          ? "Cadastro pronto no servidor local (sem nuvem)."
+          : "A trabalhar com o servidor local. Sem contacto com a nuvem.",
+        sync?.geracao
+      );
+      return;
+    }
     if (sync?.iguais) {
       portalFecharAvisoNuvemCliente();
       portalMsgCliente(portalMsgSincronizacaoSucessoCordial(), sync.geracao);
@@ -18570,7 +18661,12 @@
     const tentarBtn = document.getElementById("portalNuvemOfflineTentarBtn");
     if (tentarBtn) tentarBtn.disabled = true;
     portalFecharAvisoNuvemCliente();
-    portalMsgCliente("A comparar o cadastro deste PC com a nuvem…", portalClienteMsgGeracao);
+    portalMsgCliente(
+      window.DK_MODO_LOCAL === true || window.__DK_SYNC_LOCAL_SERVER === true
+        ? "A carregar do servidor local…"
+        : "A comparar o cadastro deste PC com a nuvem…",
+      portalClienteMsgGeracao
+    );
     try {
       const sync = await portalAlinharClientesAoEntrarNaTela();
       portalConcluirAlinharClientes(sync);
@@ -18632,7 +18728,7 @@
      * Rede interna: NUNCA baixar o snapshot inteiro (~7MB) só para clientes.
      * Usa /api/cadastro-clientes (lista leve do servidor local).
      */
-    if (window.DK_MODO_LOCAL === true) {
+    if (window.DK_MODO_LOCAL === true || window.__DK_SYNC_LOCAL_SERVER === true) {
       const ctrlLocal = typeof AbortController !== "undefined" ? new AbortController() : null;
       const timerLocal = ctrlLocal
         ? setTimeout(() => {
@@ -18641,7 +18737,7 @@
             } catch {
               /* ignore */
             }
-          }, DK_ALINHAR_CLIENTES_TIMEOUT_MS)
+          }, 8000)
         : null;
       try {
         const urlLocal = `/api/cadastro-clientes?nocache=${Date.now()}`;
@@ -18943,13 +19039,32 @@
 
   async function portalAlinharClientesAoEntrarNaTela() {
     const geracao = ++portalClienteMsgGeracao;
-    const modoLocal = window.DK_MODO_LOCAL === true;
-    portalMsgCliente(
-      modoLocal
-        ? "A carregar o cadastro de clientes do servidor local…"
-        : "A comparar o cadastro deste PC com a nuvem…",
-      geracao
-    );
+    const modoLocal = window.DK_MODO_LOCAL === true || window.__DK_SYNC_LOCAL_SERVER === true;
+    /* APP offline: NUNCA compara nem recebe da nuvem. Só servidor local (ou cópia do PC). */
+    if (modoLocal) {
+      portalMsgCliente("A carregar clientes do servidor local…", geracao);
+      try {
+        portalPurgarClientesExcluidosLocal();
+      } catch {
+        /* ignore */
+      }
+      try {
+        const srv = await portalLerClientesNuvem();
+        if (geracao !== portalClienteMsgGeracao) return { ok: false, cancelado: true, geracao, localOnly: true };
+        if (srv && srv.ok && Array.isArray(srv.lista) && srv.lista.length) {
+          portalAplicarClientesOficiaisNoPc(srv.lista, { replace: true });
+          try {
+            refreshOperacaoClienteTotalCadastrados();
+          } catch {
+            /* ignore */
+          }
+        }
+      } catch {
+        /* Sem servidor neste momento: mantém cópia do PC — sem erro de nuvem. */
+      }
+      return { ok: true, iguais: true, geracao, localOnly: true };
+    }
+    portalMsgCliente("A comparar o cadastro deste PC com a nuvem…", geracao);
     try {
       portalPurgarClientesExcluidosLocal();
     } catch {
@@ -18972,12 +19087,8 @@
       return { ok: true, iguais: true, geracao };
     }
     if (nuvem.lista.length) {
-      portalMsgCliente(
-        modoLocal ? "A aplicar o cadastro do servidor neste PC…" : DK_MSG_BAIXANDO_NUVEM,
-        geracao
-      );
-      /* Rede interna: o servidor manda — substitui a cópia do PC. */
-      portalAplicarClientesOficiaisNoPc(nuvem.lista, { replace: fontePg || modoLocal });
+      portalMsgCliente(DK_MSG_BAIXANDO_NUVEM, geracao);
+      portalAplicarClientesOficiaisNoPc(nuvem.lista, { replace: fontePg });
       try {
         refreshOperacaoClienteTotalCadastrados();
       } catch {
@@ -18991,9 +19102,8 @@
     /*
      * PostgreSQL é a fonte oficial: após baixar a lista, o PC fica com a cópia da nuvem.
      * Nunca reenviar os 400+ clientes em loop de upsert (travava a mensagem «A comparar…»).
-     * Rede interna: também não reenvia em massa — o snapshot do servidor já é a base.
      */
-    if (fontePg || modoLocal) {
+    if (fontePg) {
       return { ok: true, iguais: true, geracao, baixados: nuvem.lista.length };
     }
     portalMsgCliente(DK_MSG_ENVIANDO_CLIENTE, geracao);
@@ -22225,6 +22335,37 @@
     const setMsg = (t) => {
       if (msgEl && t) msgEl.textContent = t;
     };
+    /* Rede interna: grava no almox e libera já — sem polling de snapshot da nuvem. */
+    if (window.DK_MODO_LOCAL === true || window.__DK_SYNC_LOCAL_SERVER === true) {
+      const textoLocal = opts?.textoEnviar || "A guardar no servidor local…";
+      portalNuvemSyncLockShow(textoLocal);
+      try {
+        const push =
+          typeof window.__DK_pushCadastrosRedeInterna === "function"
+            ? await window.__DK_pushCadastrosRedeInterna({ manual: true, force: true })
+            : { ok: false };
+        if (!push || push.ok === false) {
+          const falha = "Não foi possível guardar no servidor local. Verifique a rede DK.";
+          setMsg(falha);
+          portalNuvemSyncLockShow(falha, {
+            retry: true,
+            onRetry: () => {
+              void portalNuvemGarantirNaNuvem(opts);
+            },
+          });
+          return false;
+        }
+        portalNuvemSyncLockHide();
+        if (opts?.textoOk) setMsg(opts.textoOk);
+        else setMsg("Guardado no servidor local.");
+        return true;
+      } catch (e) {
+        const falha = "Falha ao guardar no servidor local.";
+        setMsg(falha);
+        portalNuvemSyncLockHide();
+        return false;
+      }
+    }
     const textoEnviar =
       opts?.textoEnviar || "A enviar os dados para o servidor. Aguarde a confirmação.";
     const run = async () => {
@@ -22558,6 +22699,20 @@
 
   function portalPushCloudSnapshotAfterPersist() {
     portalPresencaAoSincronizar();
+    /* APP offline: só espelha no servidor local. Nuvem = sync horário do almoxarifado.
+       Não bloquear a UI — o lançamento já confirmou via /api/dk-lancamento-nuvem. */
+    if (window.DK_MODO_LOCAL === true || window.__DK_SYNC_LOCAL_SERVER === true) {
+      if (typeof window.__DK_pushCadastrosRedeInterna === "function") {
+        const p = Promise.resolve(
+          window.__DK_pushCadastrosRedeInterna({ manual: true, force: true, silent: true })
+        ).catch((e) => {
+          console.warn("[DK portal] upload local apos salvar", e);
+          return { ok: false, reason: String(e && e.message ? e.message : e) };
+        });
+        return p;
+      }
+      return Promise.resolve({ ok: true, skipped: true, reason: "modo_local_sem_nuvem_imediata" });
+    }
     if (typeof window.__DK_pushCloudSnapshotNow !== "function") {
       return Promise.resolve({ ok: false, reason: "sem_envio" });
     }
@@ -22635,6 +22790,122 @@
     }
   }
 
+  function portalPainelVisivel(id) {
+    const el = document.getElementById(id);
+    return Boolean(el && !el.classList.contains("hidden") && !el.hasAttribute("hidden"));
+  }
+
+  /**
+   * Malha entre telas: o mesmo dado (contrato, lançamento, veículo) atualiza
+   * todos os painéis abertos sem esperar o próximo poll.
+   */
+  function portalRefreshMalhaAposDados(opts) {
+    const reason = String(opts?.reason || "malha");
+    try {
+      if (typeof invalidatePesquisaLinhasCache === "function") invalidatePesquisaLinhasCache();
+    } catch {
+      /* ignore */
+    }
+    try {
+      if (typeof window.__DK_invalidateCadastroParseCache === "function") {
+        window.__DK_invalidateCadastroParseCache();
+      }
+    } catch {
+      /* ignore */
+    }
+    const run = () => {
+      try {
+        portalRepintarPagamentosAbertos();
+      } catch {
+        /* ignore */
+      }
+      try {
+        if (typeof renderPortalLancPagamentosDoDia === "function") renderPortalLancPagamentosDoDia();
+      } catch {
+        /* ignore */
+      }
+      try {
+        if (portalPainelVisivel("operacaoInlineRelatorioRotatividade") && typeof renderOperacaoRelatorioRotatividade === "function") {
+          renderOperacaoRelatorioRotatividade();
+        }
+      } catch (e) {
+        console.warn("[DK malha] rotatividade", e);
+      }
+      try {
+        if (portalPainelVisivel("operacaoInlineRelatorioInatividade") && typeof renderOperacaoRelatorioInatividade === "function") {
+          renderOperacaoRelatorioInatividade();
+        }
+      } catch (e) {
+        console.warn("[DK malha] inatividade", e);
+      }
+      try {
+        if (portalPainelVisivel("operacaoLancAluguelPaneRelDia")) {
+          tentarAtualizarPortalRelPagAggAoMudarData("dia");
+        }
+      } catch {
+        /* ignore */
+      }
+      try {
+        if (portalPainelVisivel("operacaoLancAluguelPaneRelPeriodo")) {
+          tentarAtualizarPortalRelPagAggAoMudarData("periodo");
+        }
+      } catch {
+        /* ignore */
+      }
+      try {
+        if (portalPainelVisivel("operacaoLancAluguelPaneRelCliente")) {
+          tentarAtualizarPortalRelClienteVidaAoBuscar();
+        }
+      } catch {
+        /* ignore */
+      }
+      try {
+        if (portalPainelVisivel("operacaoLancAluguelPaneRelInadimplentes")) {
+          tentarAtualizarPortalRelInadimplentesAoMudarData();
+        }
+      } catch {
+        /* ignore */
+      }
+      try {
+        if (portalPainelVisivel("operacaoLancAluguelPaneRelCeo")) {
+          tentarAtualizarPortalRelCeoAoMudarData();
+        }
+      } catch {
+        /* ignore */
+      }
+      try {
+        if (portalPainelVisivel("operacaoInlineLancamentoAluguel")) {
+          refreshOperacaoLancAluguelPesquisaDatalists({
+            source: "nome",
+            skipCpfLista: true,
+            skipProtoLista: true,
+            semAutopreencher: true,
+          });
+        }
+      } catch {
+        /* ignore */
+      }
+      try {
+        refreshOperacaoLocacaoProtocoloPicker({ force: true });
+      } catch {
+        /* ignore */
+      }
+      try {
+        window.dispatchEvent(new CustomEvent("dk-malha-atualizada", { detail: { reason } }));
+      } catch {
+        /* ignore */
+      }
+    };
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(() => {
+        if (typeof requestIdleCallback === "function") requestIdleCallback(run, { timeout: 400 });
+        else setTimeout(run, 0);
+      });
+    } else {
+      setTimeout(run, 0);
+    }
+  }
+
   function portalRefreshOperacaoDeferred(keys) {
     const run = () => {
       try {
@@ -22649,6 +22920,9 @@
         if (!keys || keys.includes("rel")) {
           refreshPortalRelClienteCpfDatalist();
           refreshPortalRelPlacaDatalist();
+        }
+        if (!keys || keys.includes("malha")) {
+          portalRefreshMalhaAposDados({ reason: "deferred" });
         }
       } catch (e) {
         console.warn("[DK portal] refresh diferido", e);
@@ -22758,6 +23032,7 @@
 
   try {
     window.__DK_portalRefreshOperacaoLocal = portalRefreshOperacaoLocal;
+    window.__DK_portalRefreshMalhaAposDados = portalRefreshMalhaAposDados;
     window.__DK_portalUpsertFuncionarioNaEquipaLocal = portalUpsertFuncionarioNaEquipaLocal;
     window.__DK_portalOperacaoOnScreenChange = portalOperacaoOnScreenChange;
     window.__DK_portalRepintarPagamentosAbertos = portalRepintarPagamentosAbertos;
@@ -27211,10 +27486,15 @@
         }
       }
       portalPushCloudSnapshotAfterPersist();
+      const modoLocal = window.DK_MODO_LOCAL === true || window.__DK_SYNC_LOCAL_SERVER === true;
       portalLocacaoFeedback(
         prev
-          ? "Locação atualizada. Enviando para a nuvem."
-          : "Locação cadastrada. Enviando para a nuvem."
+          ? modoLocal
+            ? "Locação atualizada. A guardar no servidor local…"
+            : "Locação atualizada. Enviando para a nuvem."
+          : modoLocal
+            ? "Locação cadastrada. A guardar no servidor local…"
+            : "Locação cadastrada. Enviando para a nuvem."
       );
       refreshOperacaoLocacaoProtocoloPicker({ force: true });
       refreshOperacaoLocacaoProtocoloAdminPlaceholder();
@@ -27230,6 +27510,11 @@
         void window.__DK_contratoLocacaoSincronizarPasta(nc, saved.statusLocacao, { fim: fimBr, silent: true });
       }
       refreshOperacaoLocacaoVisualizarContratoBtn();
+      try {
+        portalRefreshMalhaAposDados({ reason: prev ? "locacao_atualizada" : "locacao_nova" });
+      } catch {
+        /* ignore */
+      }
     };
 
     openPortalLocacaoConfirmModal(
@@ -30750,6 +31035,12 @@
         msg: String(enviado?.data?.message || MSG_LANC_SERVIDOR_NAO_CONFIRMOU),
       };
     }
+    /* Confirmado no servidor: circula já pela malha (relatórios / dia / cliente). */
+    try {
+      portalRefreshMalhaAposDados({ reason: "lancamento_confirmado" });
+    } catch {
+      /* ignore */
+    }
     if (window.__DK_LOCACAO_PG === true && typeof window.__DK_locacaoPgDetalhe === "function") {
       try {
         const nc = normPortalNumeroContrato(loc?.numeroContrato);
@@ -31239,19 +31530,34 @@
   let portalPagamentosComparadoEm = 0;
   function portalCompararPagamentosDaListaAberta() {
     const agora = Date.now();
-    if (agora - portalPagamentosComparadoEm < 15000) return;
+    /* Intranet: revalida a cada 1,5s (meta local é ms; malha entre PCs). */
+    const minMs = window.DK_MODO_LOCAL === true || window.__DK_SYNC_LOCAL_SERVER === true ? 1500 : 15000;
+    if (agora - portalPagamentosComparadoEm < minMs) return;
     if (typeof window.__DK_compararRevisaoPagamentos !== "function") return;
     const travar = typeof window.__DK_bgTentarRevisao === "function";
     if (travar && !window.__DK_bgTentarRevisao()) return;
     portalPagamentosComparadoEm = agora;
-    void Promise.resolve(window.__DK_compararRevisaoPagamentos())
+    void Promise.resolve(window.__DK_compararRevisaoPagamentos({ poll: true }))
       .then((r) => {
-        if (r && r.ok !== false && (r.applied || r.changed)) portalRepintarPagamentosAbertos();
+        if (r && r.ok !== false && (r.applied || r.changed || r.light)) portalRepintarPagamentosAbertos();
       })
       .catch(() => {})
       .finally(() => {
         if (travar) window.__DK_bgSoltarRevisao();
       });
+  }
+
+  /* Outro PC gravou no servidor: malha de telas atualiza já (sem esperar 1 minuto). */
+  if (!window.__DK_lanPagamentosListener) {
+    window.__DK_lanPagamentosListener = true;
+    window.addEventListener("dk-servidor-local-atualizado", () => {
+      try {
+        portalPagamentosComparadoEm = 0;
+        portalRefreshMalhaAposDados({ reason: "servidor_local" });
+      } catch {
+        /* ignore */
+      }
+    });
   }
 
   function onOperacaoLancAluguelHistoricoClick(e) {
@@ -32128,42 +32434,7 @@
   bindOperacaoLocacaoAutofill();
 
   window.addEventListener("dk-locacoes-synced", () => {
-    refreshOperacaoLocacaoProtocoloPicker({ force: true });
-    try {
-      invalidatePesquisaLinhasCache();
-    } catch {
-      /* ignore */
-    }
-    try {
-      tentarAtualizarPortalRelClienteVidaAoBuscar();
-    } catch {
-      /* ignore */
-    }
-    const lanc = document.getElementById("operacaoInlineLancamentoAluguel");
-    if (lanc && !lanc.classList.contains("hidden")) {
-      refreshOperacaoLancAluguelPesquisaDatalists({
-        source: "nome",
-        skipCpfLista: true,
-        skipProtoLista: true,
-        semAutopreencher: true,
-      });
-    }
-    const rot = document.getElementById("operacaoInlineRelatorioRotatividade");
-    if (rot && !rot.classList.contains("hidden")) {
-      try {
-        renderOperacaoRelatorioRotatividade();
-      } catch (e) {
-        console.warn("[DK portal] repintar rotatividade após sync", e);
-      }
-    }
-    const ina = document.getElementById("operacaoInlineRelatorioInatividade");
-    if (ina && !ina.classList.contains("hidden")) {
-      try {
-        renderOperacaoRelatorioInatividade();
-      } catch (e) {
-        console.warn("[DK portal] repintar inatividade após sync", e);
-      }
-    }
+    portalRefreshMalhaAposDados({ reason: "locacoes_synced" });
   });
   refreshOperacaoLocacaoProtocoloPicker({ force: true });
   bindOperacaoLocacaoValorPlanoComputed();
@@ -33386,6 +33657,95 @@
     return "";
   }
 
+  /** Cor da fonte do protocolo: azul Minha Moto · verde Meu Transporte moto · marrom carro. */
+  function portalRotatividadeProtoPlanoClasse(loc) {
+    const nk =
+      typeof normalizeKey === "function" ? normalizeKey : (v) => String(v || "").trim().toUpperCase();
+    const parseCur =
+      typeof parseCurrency === "function"
+        ? parseCurrency
+        : (v) => {
+            const n = Number(
+              String(v ?? "")
+                .replace(/[R$\s]/g, "")
+                .replace(/\./g, "")
+                .replace(",", ".")
+            );
+            return Number.isFinite(n) ? n : 0;
+          };
+    let isCarro = false;
+    let isMoto = false;
+    let tagVeic = "";
+    const plate =
+      typeof normalizePlate === "function"
+        ? normalizePlate(String(loc?.placa || ""))
+        : nk(String(loc?.placa || "")).replace(/[^A-Z0-9]/g, "");
+    const vehicleMap = typeof getVehicleMapByPlate === "function" ? getVehicleMapByPlate() : null;
+    const v = vehicleMap && plate ? vehicleMap.get(plate) : null;
+    if (v) tagVeic = nk(String(v.tag || v.codigo || ""));
+    const mod = nk(String(loc?.modalidade || ""));
+    if (mod.includes("CARRO") || tagVeic.includes("DKCR") || tagVeic.startsWith("DKCA")) isCarro = true;
+    else if (mod.includes("MOTO") || tagVeic.includes("DKMT") || tagVeic.includes("DKMM")) isMoto = true;
+    else if (v) {
+      const tipo = nk(String(v.tipo || ""));
+      isCarro = tipo.includes("CARRO");
+      isMoto = !isCarro && tipo.includes("MOTO");
+    }
+    if (!isCarro && !isMoto && typeof portalInferTipoVeiculoLocacao === "function") {
+      const inf = portalInferTipoVeiculoLocacao(loc);
+      isCarro = inf === "CARRO";
+      isMoto = inf === "MOTO";
+    }
+    const planoKey = nk(String(loc?.plano || loc?.opcaoContrato || ""));
+    const temInvestimento = Number(parseCur(loc?.valorInvestimento ?? loc?.investimento ?? 0)) > 0;
+    const isMinhaMoto =
+      (planoKey.includes("MINHA") && planoKey.includes("MOTO")) ||
+      planoKey.includes("DK MINHA") ||
+      tagVeic.includes("DKMM") ||
+      temInvestimento;
+    const isMeuTransporte =
+      (planoKey.includes("MEU") && planoKey.includes("TRANSPORTE")) || tagVeic.includes("DKMT");
+    if (isCarro) return "portal-rotatividade-proto--marrom";
+    if (isMinhaMoto && !isMeuTransporte) return "portal-rotatividade-proto--azul";
+    if (isMeuTransporte) return "portal-rotatividade-proto--verde";
+    if (isMinhaMoto) return "portal-rotatividade-proto--azul";
+    if (isMoto) {
+      return temInvestimento ? "portal-rotatividade-proto--azul" : "portal-rotatividade-proto--verde";
+    }
+    const fonte = portalTipoPlanoFonteClasse(
+      loc?.plano || loc?.opcaoContrato || "",
+      loc?.modalidade || ""
+    );
+    if (fonte === "portal-tipo-plano--minha-moto") return "portal-rotatividade-proto--azul";
+    if (fonte === "portal-tipo-plano--carro") return "portal-rotatividade-proto--marrom";
+    if (fonte === "portal-tipo-plano--meu-transporte") return "portal-rotatividade-proto--verde";
+    return "portal-rotatividade-proto--verde";
+  }
+
+  /** DD/MM/AAAA → DD-MM-YY (ex.: 04-11-26). */
+  function portalFmtDataCurtaHifenRotatividade(br) {
+    const m = String(br || "").trim().match(/^(\d{2})\/(\d{2})\/(\d{2}|\d{4})$/);
+    if (!m) return "";
+    const yy = m[3].length === 4 ? m[3].slice(-2) : m[3];
+    return `${m[1]}-${m[2]}-${yy}`;
+  }
+
+  /** Dias ativos = diferença calendário início→fim (ex.: 05/10→04/11 = 30). */
+  function portalDiasAtivoRotatividade(iniBr, fimBr) {
+    const a = portalBrToMsRotatividade(iniBr);
+    const b = portalBrToMsRotatividade(fimBr);
+    if (!Number.isFinite(a) || !Number.isFinite(b) || b < a) return null;
+    return Math.round((b - a) / 86400000);
+  }
+
+  function portalMetaFimRotatividade(iniBr, fimBr) {
+    const fimCurto = portalFmtDataCurtaHifenRotatividade(fimBr);
+    if (!fimCurto) return "";
+    const dias = portalDiasAtivoRotatividade(iniBr, fimBr);
+    if (dias == null) return `(fim=${fimCurto})`;
+    return `(fim=${fimCurto}=${dias}dias)`;
+  }
+
   function portalObterPeriodoRotatividade() {
     const hoje =
       typeof todayBrDate === "function"
@@ -33447,6 +33807,7 @@
       const proto = String(loc.numeroContrato || loc.protocolo || "").trim();
       if (!proto) return;
       const valor = portalValorSemanalRotatividade(loc);
+      const planoCls = portalRotatividadeProtoPlanoClasse(loc);
       const rowBase = {
         protocolo: proto,
         cliente: portalNomeClienteRotatividade(loc),
@@ -33462,6 +33823,7 @@
           dataBr: iniBr,
           dataMs: iniMs,
           tipo: "ent",
+          protoCorCls: planoCls,
           operadorLinha: portalFmtLinhaOperadorRotatividade(op, iniBr),
         });
       }
@@ -33474,6 +33836,8 @@
           dataBr: fimBr,
           dataMs: fimMs,
           tipo: "sai",
+          protoCorCls: "portal-rotatividade-proto--vermelho",
+          fimMeta: portalMetaFimRotatividade(iniBr, fimBr),
           operadorLinha: portalFmtLinhaOperadorRotatividade(op, fimBr),
         });
       }
@@ -33498,8 +33862,14 @@
     const opHtml = op
       ? `<span class="portal-rotatividade-row__op">${portalEscapeHtml(op)}</span>`
       : "";
+    const corCls = String(row.protoCorCls || "").trim();
+    const fimMeta = String(row.fimMeta || "").trim();
+    const protoCls = ["portal-rotatividade-row__proto", corCls].filter(Boolean).join(" ");
+    const protoHtml = fimMeta
+      ? `${portalEscapeHtml(row.protocolo)}<span class="portal-rotatividade-row__proto-meta">${portalEscapeHtml(fimMeta)}</span>`
+      : portalEscapeHtml(row.protocolo);
     return `<div class="portal-rotatividade-row">
-      <span class="portal-rotatividade-row__proto">${portalEscapeHtml(row.protocolo)}</span>
+      <span class="${protoCls}">${protoHtml}</span>
       <span class="portal-rotatividade-row__cli" title="${portalEscapeHtml(row.cliente)}">${portalEscapeHtml(row.cliente)}</span>
       <span class="portal-rotatividade-row__vei" title="${portalEscapeHtml(row.veiculo)}">${portalEscapeHtml(row.veiculo)}</span>
       <span class="portal-rotatividade-row__val">${portalEscapeHtml(portalFmtBrlRotatividade(row.valor))}</span>

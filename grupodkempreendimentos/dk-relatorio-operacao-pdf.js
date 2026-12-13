@@ -74,7 +74,13 @@
     .portal-rotatividade-dia__col--ent { border-right: 1px solid #ccc; }
     .portal-rotatividade-dia__col-title { display: block; font-size: 10px; font-weight: 700; text-transform: uppercase; margin-bottom: 6px; color: #333; }
     .portal-rotatividade-row { display: grid; grid-template-columns: 6.4rem minmax(12rem, 2.2fr) minmax(7rem, 1.2fr) 5.4rem; gap: 2px 8px; font-size: 11px; padding: 4px 0; border-bottom: 1px solid #eee; color: #111; align-items: start; }
-    .portal-rotatividade-row__proto { font-weight: 700; }
+    .portal-rotatividade-row__proto { font-weight: 700; display: flex; flex-direction: column; gap: 1px; line-height: 1.15; white-space: normal; }
+    .portal-rotatividade-row__proto-meta { display: block; font-size: 9px; font-weight: 600; color: inherit; }
+    .portal-rotatividade-proto--azul { color: #1d4ed8; }
+    .portal-rotatividade-proto--verde { color: #15803d; }
+    .portal-rotatividade-proto--marrom { color: #92400e; }
+    .portal-rotatividade-proto--vermelho { color: #b91c1c; }
+    .portal-rotatividade-dia__col--sai .portal-rotatividade-row__proto { color: #b91c1c; }
     .portal-rotatividade-row__cli { white-space: normal; overflow: visible; word-break: break-word; }
     .portal-rotatividade-row__vei { white-space: normal; overflow: visible; }
     .portal-rotatividade-row__val { text-align: right; }

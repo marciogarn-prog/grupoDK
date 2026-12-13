@@ -4783,24 +4783,42 @@ body.dk-modo-rede-interna #btn-dk-backup-email {
   display: none !important;
 }
 
-/* Modo instalador/rede interna: esconde a home pública do site. */
+/* Modo instalador/rede interna: NUNCA o site público (motos/planos). Só área de trabalho. */
+html.dk-modo-rede-interna #view-site,
+body.dk-modo-rede-interna #view-site,
 html.dk-modo-rede-interna #view-home,
-body.dk-modo-rede-interna #view-home {
-  display: none !important;
-  content-visibility: hidden;
-  contain: strict;
-}
+body.dk-modo-rede-interna #view-home,
+html.dk-modo-rede-interna [class*="site-publico"],
+body.dk-modo-rede-interna [class*="site-publico"],
 html.dk-modo-rede-interna .site-publico__hero,
 html.dk-modo-rede-interna .site-hero-lado,
 html.dk-modo-rede-interna .site-publico__fundo,
+html.dk-modo-rede-interna .site-publico__header,
+html.dk-modo-rede-interna .site-publico__topo,
+html.dk-modo-rede-interna .site-publico__instalador,
 body.dk-modo-rede-interna .site-publico__hero,
 body.dk-modo-rede-interna .site-hero-lado,
-body.dk-modo-rede-interna .site-publico__fundo {
+body.dk-modo-rede-interna .site-publico__fundo,
+body.dk-modo-rede-interna .site-publico__header,
+body.dk-modo-rede-interna .site-publico__topo,
+body.dk-modo-rede-interna .site-publico__instalador {
+  display: none !important;
+  visibility: hidden !important;
+  content-visibility: hidden;
+  contain: strict;
+  pointer-events: none !important;
+}
+html.dk-modo-rede-interna img,
+html.dk-modo-rede-interna picture,
+html.dk-modo-rede-interna video,
+body.dk-modo-rede-interna img,
+body.dk-modo-rede-interna picture,
+body.dk-modo-rede-interna video {
   display: none !important;
 }
-html.dk-modo-rede-interna .site-publico__header,
-body.dk-modo-rede-interna .site-publico__header {
-  /* mantém header mínimo se necessário; a home marketing some */
+html.dk-modo-rede-interna body,
+body.dk-modo-rede-interna {
+  background: #0a0a0a !important;
 }
 
 .portal-cloud-supabase-status {
@@ -14573,7 +14591,31 @@ body.dk-offline-blocked .dk-offline-block-overlay {
   align-items: start;
 }
 .portal-rotatividade-row:last-child { border-bottom: 0; }
-.portal-rotatividade-row__proto { font-weight: 700; color: #fca5a5; }
+.portal-rotatividade-row__proto {
+  font-weight: 700;
+  color: #e5e5e5;
+  display: flex;
+  flex-direction: column;
+  gap: 0.05rem;
+  line-height: 1.15;
+  white-space: normal;
+}
+.portal-rotatividade-row__proto-meta {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: inherit;
+  opacity: 0.92;
+}
+.portal-rotatividade-proto--azul { color: #5eb8ff; }
+.portal-rotatividade-proto--verde { color: #6ee7a0; }
+.portal-rotatividade-proto--marrom { color: #c4a484; }
+.portal-rotatividade-proto--vermelho { color: #ff6b6b; }
+.portal-rotatividade-dia__col--sai .portal-rotatividade-row__proto,
+.portal-rotatividade-dia__col--sai .portal-rotatividade-proto--vermelho {
+  color: #ff6b6b;
+}
 .portal-rotatividade-row__cli,
 .portal-rotatividade-row__vei { color: #e5e5e5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .portal-rotatividade-row__val { text-align: right; color: #86efac; font-variant-numeric: tabular-nums; }
