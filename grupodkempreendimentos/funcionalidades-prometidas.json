@@ -805,11 +805,12 @@
     },
     {
       "id": "relatorio-rotatividade-cor-plano-e-fim",
-      "descricao": "No Relatório de rotatividade, a fonte do protocolo nas novas locações segue o plano (azul=DK Minha Moto, verde=DK Meu Transporte moto, marrom=DK Meu Transporte carro). Protocolo finalizado fica vermelho e, abaixo do número, mostra (fim=DD-MM-YY=Ndias) com a data fim e os dias ativos.",
+      "descricao": "No Relatório de rotatividade: à esquerda (novas locações) o protocolo usa cor do plano (azul Minha Moto, verde Meu Transporte moto, marrom carro) e abaixo mostra (fim=DD-MM-YY=Ndias). À direita (finalizadas) o protocolo fica sempre vermelho e abaixo só (Ndias), pois a data já é a do dia em que o protocolo aparece.",
       "ficheiros": {
         "portal-locadora-ui.js": [
           "portalRotatividadeProtoPlanoClasse",
           "portalMetaFimRotatividade",
+          "portalMetaDiasRotatividade",
           "portal-rotatividade-proto--azul",
           "portal-rotatividade-proto--verde",
           "portal-rotatividade-proto--marrom",

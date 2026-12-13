@@ -33738,12 +33738,20 @@
     return Math.round((b - a) / 86400000);
   }
 
+  /** Novas locações (esquerda): (fim=DD-MM-YY=Ndias). */
   function portalMetaFimRotatividade(iniBr, fimBr) {
     const fimCurto = portalFmtDataCurtaHifenRotatividade(fimBr);
     if (!fimCurto) return "";
     const dias = portalDiasAtivoRotatividade(iniBr, fimBr);
     if (dias == null) return `(fim=${fimCurto})`;
     return `(fim=${fimCurto}=${dias}dias)`;
+  }
+
+  /** Locações finalizadas (direita): só (Ndias) — a data já é a do dia do protocolo. */
+  function portalMetaDiasRotatividade(iniBr, fimBr) {
+    const dias = portalDiasAtivoRotatividade(iniBr, fimBr);
+    if (dias == null) return "";
+    return `(${dias}dias)`;
   }
 
   function portalObterPeriodoRotatividade() {
@@ -33815,6 +33823,7 @@
         valor,
       };
       const iniBr = portalInicioBrRotatividade(loc);
+      const fimBr = portalFormatDataFinalizacaoLocacao(loc);
       const iniMs = portalBrToMsRotatividade(iniBr);
       if (Number.isFinite(iniMs) && iniMs >= periodo.startMs && iniMs <= periodo.endMs) {
         const op = portalOperadorMovimentacaoRotatividade(loc, "ent");
@@ -33824,10 +33833,10 @@
           dataMs: iniMs,
           tipo: "ent",
           protoCorCls: planoCls,
+          fimMeta: portalMetaFimRotatividade(iniBr, fimBr),
           operadorLinha: portalFmtLinhaOperadorRotatividade(op, iniBr),
         });
       }
-      const fimBr = portalFormatDataFinalizacaoLocacao(loc);
       const fimMs = portalBrToMsRotatividade(fimBr);
       if (Number.isFinite(fimMs) && fimMs >= periodo.startMs && fimMs <= periodo.endMs) {
         const op = portalOperadorMovimentacaoRotatividade(loc, "sai");
@@ -33837,7 +33846,7 @@
           dataMs: fimMs,
           tipo: "sai",
           protoCorCls: "portal-rotatividade-proto--vermelho",
-          fimMeta: portalMetaFimRotatividade(iniBr, fimBr),
+          fimMeta: portalMetaDiasRotatividade(iniBr, fimBr),
           operadorLinha: portalFmtLinhaOperadorRotatividade(op, fimBr),
         });
       }
