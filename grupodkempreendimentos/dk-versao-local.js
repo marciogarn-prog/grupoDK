@@ -1,5 +1,5 @@
 (function (w) {
-  var VER = "2.9.7";
+  var VER = "2.9.8";
   w.__DK_SISTEMA_VERSAO__ = VER;
   w.__DK_SISTEMA_NOME__ = "SISTEMA DK VERSAO " + VER;
 })(window);
