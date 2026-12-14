@@ -3099,7 +3099,6 @@ function mergeCadastroVeiculoHistorico(ex, incoming) {
     "valor",
     "cor",
     "chassi",
-    "imei",
     "anoModelo",
     "renavam",
     "motor",
@@ -3198,10 +3197,8 @@ function mergeCadastroHistoricoImutavel(key, previousList, incomingList) {
       const pl = plateKey(v.placa);
       const tip = String(v.codigo || v.tipoPlanilha || "").trim().toUpperCase();
       const modelo = String(v.modelo || "").trim().toUpperCase();
-      const opCpf = String(v.cadastradoPorCpf || v.registradoPorCpf || "").replace(/\D/g, "");
-      const opNome = String(v.cadastradoPorNome || v.registradoPorNome || "").trim();
-      const opLabel = String(v.cadastradoPorLabel || v.registradoPorLabel || "").trim();
-      if (!opCpf && !opNome && !opLabel) return true;
+      /* Frota do servidor/planilha pode não ter operador — sem placa é que é fantasma. */
+      if (!pl) return true;
       if (/^(AAA|BBB|CCC)0/i.test(pl)) return true;
       if (pl === "QWE9Z99") return true;
       if (tip === "Z1" || tip === "HR70") return true;
@@ -3574,30 +3571,25 @@ function mergeManutencoesCloudManda(localList, cloudList) {
       : String(p || "")
           .toUpperCase()
           .replace(/[^A-Z0-9]/g, "");
-  const catKey = (r) =>
-    String(r?.categoriaManutencao || r?.categoria || "triagem")
-      .trim()
-      .toLowerCase() || "triagem";
   const ativa = (x) => !String(x?.dataRealSaida || "").trim();
   const score = (x) => Number(x?.updatedAt) || Date.parse(x?.updated_at || x?.criadoEm || 0) || 0;
   const local = Array.isArray(localList) ? localList : [];
   const cloud = Array.isArray(cloudList) ? cloudList : [];
   if (!cloud.length) return local.slice();
   if (!local.length) return cloud.slice();
-  const byPlacaCat = new Map();
+  const byPlaca = new Map();
   const byId = new Map();
   const closed = [];
   const putActive = (r) => {
     if (!r || typeof r !== "object") return;
     const pl = plateKey(r.placa);
     if (!pl) return;
-    const key = `${pl}:${catKey(r)}`;
-    const ex = byPlacaCat.get(key);
+    const ex = byPlaca.get(pl);
     if (!ex) {
-      byPlacaCat.set(key, { ...r });
+      byPlaca.set(pl, { ...r });
       return;
     }
-    byPlacaCat.set(key, score(r) >= score(ex) ? { ...ex, ...r } : { ...r, ...ex });
+    byPlaca.set(pl, score(r) >= score(ex) ? { ...ex, ...r } : { ...r, ...ex });
   };
   const putClosed = (r) => {
     if (!r || typeof r !== "object") return;
@@ -3623,7 +3615,7 @@ function mergeManutencoesCloudManda(localList, cloudList) {
     if (ativa(r)) putActive(r);
     else putClosed(r);
   });
-  return [...byPlacaCat.values(), ...byId.values(), ...closed];
+  return [...byPlaca.values(), ...byId.values(), ...closed];
 }
 try {
   window.__DK_mergeManutencoesCloudManda = mergeManutencoesCloudManda;
@@ -4140,33 +4132,6 @@ function upsertPortalVeiculoByPlaca(payload) {
     });
   saveCadastro(CAD_VEICULOS_KEY, dedupeVeiculosByNormalizedPlate(veiculos));
   return true;
-}
-
-/** Aplica IMEI EC33 → placa (window.__DK_EC33_VINCULOS) sem apagar IMEI já preenchido. */
-function applyEc33VinculosToVeiculosCadastro() {
-  const lista = window.__DK_EC33_VINCULOS && Array.isArray(window.__DK_EC33_VINCULOS.vinculos)
-    ? window.__DK_EC33_VINCULOS.vinculos
-    : [];
-  if (!lista.length) return 0;
-  const veiculos = loadCadastro(CAD_VEICULOS_KEY);
-  let mudou = 0;
-  for (const vinculo of lista) {
-    const placa = normalizePlate(String(vinculo && vinculo.placa || ""));
-    const imei = String(vinculo && vinculo.imei || "").replace(/\D/g, "").slice(0, 15);
-    if (!placa || imei.length < 14) continue;
-    const idx = veiculos.findIndex((v) => normalizePlate(v && v.placa) === placa);
-    if (idx < 0) continue;
-    const atual = String(veiculos[idx].imei || "").replace(/\D/g, "");
-    if (atual === imei) continue;
-    veiculos[idx] = {
-      ...veiculos[idx],
-      imei,
-      updatedAt: Date.now(),
-    };
-    mudou += 1;
-  }
-  if (mudou) saveCadastro(CAD_VEICULOS_KEY, dedupeVeiculosByNormalizedPlate(veiculos));
-  return mudou;
 }
 
 function findClientePendenteValidacaoByCpf(cpf) {
@@ -9430,13 +9395,6 @@ function ensureVeiculosCadastroPopulated() {
     bootstrapVeiculosFromFinanceiro2026({ force: true });
     invalidateCadastroParseCache(CAD_VEICULOS_KEY);
     list = loadCadastro(CAD_VEICULOS_KEY);
-  }
-  try {
-    applyEc33VinculosToVeiculosCadastro();
-    invalidateCadastroParseCache(CAD_VEICULOS_KEY);
-    list = loadCadastro(CAD_VEICULOS_KEY);
-  } catch (_) {
-    /* vínculo EC33 é best-effort */
   }
   return list;
 }
@@ -14789,6 +14747,8 @@ loginAdminForm.addEventListener("submit", (event) => {
       return;
     }
     funcionario.senha = novaSenhaTrim;
+    funcionario.senhaHash = "";
+    funcionario.senhaUpdatedAt = Date.now();
     funcionario.updatedAt = new Date().toISOString();
     funcionario.mustChangePassword = false;
     saveFuncionariosAccess();

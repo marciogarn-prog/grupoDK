@@ -23,6 +23,7 @@ const { neverLoseCadastroPayload } = require("../lib/dk-append-only-merge.cjs");
 const logFile = path.join("C:\\DK-SERVER", "sync-hora-nuvem.log");
 const dataDir = process.env.DK_LOCAL_DATA_DIR || "C:\\DK-SERVER\\data";
 const snapshotFile = path.join(dataDir, "snapshot-default.json");
+const spoolDir = path.join(dataDir, "fila-upload-nuvem");
 const REDIS_KEY = "dk:portal:cloud_snapshot:v1";
 
 function log(msg) {
@@ -88,9 +89,22 @@ function readLocal() {
 
 function writeLocal(row) {
   ensureDir();
+  let payload = row.payload && typeof row.payload === "object" ? { ...row.payload } : {};
+  try {
+    const prev = readLocal();
+    const prevList = prev && prev.payload ? prev.payload.dk_funcionarios_access : null;
+    if (Array.isArray(prevList) && prevList.some(temSegredoFuncionario)) {
+      payload.dk_funcionarios_access = mergeFuncionariosCloudAuth(
+        prevList,
+        payload.dk_funcionarios_access
+      );
+    }
+  } catch {
+    /* ignore */
+  }
   const out = {
     label: "default",
-    payload: row.payload || {},
+    payload,
     updated_at: String(row.updated_at || new Date().toISOString()),
   };
   const tmp = snapshotFile + ".tmp";
@@ -215,9 +229,17 @@ function temSegredoFuncionario(f) {
   return Boolean(String(f?.senha || "").trim() || String(f?.senhaHash || "").trim());
 }
 
+function senhaUpdatedAtMsFunc(f) {
+  const n = Number(f && f.senhaUpdatedAt);
+  if (Number.isFinite(n) && n > 0) return n;
+  const t = Date.parse(String((f && f.senhaUpdatedAt) || ""));
+  return Number.isFinite(t) ? t : 0;
+}
+
 /**
- * Senhas: nunca deixar a API «limpa» (sem senha/hash) apagar o que já existe
- * no Redis/servidor. Quem tem segredo vence; se os dois têm, a nuvem manda.
+ * Senhas: nunca apagar segredo existente.
+ * Se os dois têm senha, vence o carimbo senhaUpdatedAt mais novo;
+ * empate → mantém a do servidor local (APP), para não voltar senha antiga da nuvem.
  */
 function mergeFuncionariosCloudAuth(localList, cloudList) {
   const byCpf = new Map();
@@ -233,12 +255,26 @@ function mergeFuncionariosCloudAuth(localList, cloudList) {
     const cloudHas = fromCloud && temSegredoFuncionario(f);
     const prevHas = temSegredoFuncionario(prev);
     const merged = { ...prev, ...f, cpf };
-    if (cloudHas) {
+    if (cloudHas && prevHas) {
+      const tCloud = senhaUpdatedAtMsFunc(f);
+      const tPrev = senhaUpdatedAtMsFunc(prev);
+      if (tCloud > tPrev) {
+        if (String(f.senha || "").trim()) merged.senha = String(f.senha).trim();
+        if (String(f.senhaHash || "").trim()) merged.senhaHash = String(f.senhaHash).trim();
+        if (f.senhaUpdatedAt != null) merged.senhaUpdatedAt = f.senhaUpdatedAt;
+      } else {
+        if (String(prev.senha || "").trim()) merged.senha = String(prev.senha).trim();
+        if (String(prev.senhaHash || "").trim()) merged.senhaHash = String(prev.senhaHash).trim();
+        if (prev.senhaUpdatedAt != null) merged.senhaUpdatedAt = prev.senhaUpdatedAt;
+      }
+    } else if (cloudHas) {
       if (String(f.senha || "").trim()) merged.senha = String(f.senha).trim();
       if (String(f.senhaHash || "").trim()) merged.senhaHash = String(f.senhaHash).trim();
+      if (f.senhaUpdatedAt != null) merged.senhaUpdatedAt = f.senhaUpdatedAt;
     } else if (prevHas) {
       if (String(prev.senha || "").trim()) merged.senha = String(prev.senha).trim();
       if (String(prev.senhaHash || "").trim()) merged.senhaHash = String(prev.senhaHash).trim();
+      if (prev.senhaUpdatedAt != null) merged.senhaUpdatedAt = prev.senhaUpdatedAt;
     }
     if (Object.prototype.hasOwnProperty.call(f, "mustChangePassword")) {
       merged.mustChangePassword = Boolean(f.mustChangePassword);
@@ -272,10 +308,19 @@ function forceResetFuncionarioSenha(payload, cpfAlvo, senhaNova) {
   const dig = onlyDigits(cpfAlvo).slice(0, 11);
   const idx = list.findIndex((f) => onlyDigits(f && f.cpf) === dig);
   if (idx < 0) return { ok: false, reason: "cpf_nao_encontrado" };
+  const plain = String(senhaNova || "").trim();
+  let hash = "";
+  try {
+    const auth = require("../lib/dk-portal-auth.cjs");
+    if (plain && typeof auth.hashPassword === "function") hash = auth.hashPassword(plain);
+  } catch {
+    hash = "";
+  }
   list[idx] = {
     ...list[idx],
-    senha: String(senhaNova),
-    senhaHash: "",
+    senha: plain,
+    senhaHash: hash,
+    senhaUpdatedAt: Date.now(),
     mustChangePassword: false,
   };
   payload.dk_funcionarios_access = list;
@@ -1039,6 +1084,119 @@ function wantsExplicitPull() {
   return String(process.env.DK_SYNC_PULL_NUVEM || "").trim() === "1";
 }
 
+function ensureSpoolDir() {
+  try {
+    fs.mkdirSync(spoolDir, { recursive: true });
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Sem internet / falha de upload: grava ficheiro pronto para enviar depois (1 pendente atual). */
+function writeSpoolUpload(saved, reason) {
+  ensureSpoolDir();
+  const file = path.join(spoolDir, "upload-pendente-atual.json");
+  const out = {
+    criadoEm: new Date().toISOString(),
+    reason: String(reason || "pendente"),
+    label: "default",
+    updated_at: saved && saved.updated_at ? saved.updated_at : new Date().toISOString(),
+    payload: saved && saved.payload && typeof saved.payload === "object" ? saved.payload : {},
+  };
+  const tmp = file + ".tmp";
+  fs.writeFileSync(tmp, JSON.stringify(out), "utf8");
+  fs.renameSync(tmp, file);
+  const aviso = path.join(spoolDir, "PRONTO-PARA-ENVIAR.txt");
+  fs.writeFileSync(
+    aviso,
+    [
+      "FILA DE UPLOAD PARA A NUVEM (Grupo DK)",
+      "Atualizado: " + out.criadoEm,
+      "Motivo: " + out.reason,
+      "Ficheiro: upload-pendente-atual.json",
+      "Pasta: " + spoolDir,
+      "Quando houver internet, o sync horário envia automaticamente.",
+      "",
+    ].join("\n"),
+    "utf8"
+  );
+  log("fila ficheiro pronto: " + file + " (" + out.reason + ")");
+  return file;
+}
+
+async function internetDisponivel() {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 8000);
+  try {
+    const r = await fetch(officialBase + "/dk-versao.json?nocache=" + Date.now(), {
+      method: "GET",
+      signal: ctrl.signal,
+      headers: { Accept: "application/json", "Cache-Control": "no-cache" },
+    });
+    return Boolean(r && r.ok);
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+/** Envia o pendente atual (e restos upload-*.json antigos). Para se falhar. */
+async function flushSpoolUploads() {
+  ensureSpoolDir();
+  let files = [];
+  try {
+    const all = fs.readdirSync(spoolDir);
+    if (all.includes("upload-pendente-atual.json")) files.push("upload-pendente-atual.json");
+    files = files.concat(
+      all.filter((f) => /^upload-.*\.json$/i.test(f) && f !== "upload-pendente-atual.json").sort()
+    );
+  } catch {
+    return { sent: 0, pending: 0 };
+  }
+  let sent = 0;
+  for (const name of files) {
+    const full = path.join(spoolDir, name);
+    try {
+      const row = JSON.parse(fs.readFileSync(full, "utf8"));
+      if (!row || !row.payload || typeof row.payload !== "object") {
+        fs.renameSync(full, full + ".invalido");
+        continue;
+      }
+      const saved = {
+        label: "default",
+        payload: row.payload,
+        updated_at: row.updated_at || new Date().toISOString(),
+      };
+      const r = await pushLocalToCloud(saved);
+      if (r && r.apiOk) {
+        try {
+          fs.unlinkSync(full);
+        } catch {
+          fs.renameSync(full, full + ".enviado");
+        }
+        sent += 1;
+        log("fila enviada OK: " + name);
+      } else {
+        log("fila ainda pendente (upload falhou): " + name);
+        break;
+      }
+    } catch (e) {
+      log("fila erro " + name + ": " + (e && e.message ? e.message : e));
+      break;
+    }
+  }
+  let pending = 0;
+  try {
+    pending = fs
+      .readdirSync(spoolDir)
+      .filter((f) => f === "upload-pendente-atual.json" || /^upload-.*\.json$/i.test(f)).length;
+  } catch {
+    pending = 0;
+  }
+  return { sent, pending };
+}
+
 async function pushLocalToCloud(saved) {
   let redisOk = false;
   let apiOk = false;
@@ -1133,7 +1291,26 @@ async function mainUploadOnly() {
         : 0)
   );
 
-  await pushLocalToCloud(saved);
+  const netOk = await internetDisponivel();
+  if (!netOk) {
+    writeSpoolUpload(saved, "sem_internet");
+    log("sem internet — snapshot na fila; APP/servidor continuam offline sem nuvem");
+    log("FIM sync horário UPLOAD-ONLY");
+    return;
+  }
+
+  const flushed = await flushSpoolUploads();
+  if (flushed.sent || flushed.pending) {
+    log("fila anterior: enviados=" + flushed.sent + " pendentes=" + flushed.pending);
+  }
+
+  const result = await pushLocalToCloud(saved);
+  if (!result || !result.apiOk) {
+    writeSpoolUpload(saved, "falha_upload_com_internet");
+    log("upload falhou — ficheiro na fila para nova tentativa na próxima hora");
+  } else {
+    log("upload horário OK (append-only)");
+  }
   log("FIM sync horário UPLOAD-ONLY");
 }
 
@@ -1251,6 +1428,25 @@ async function mainPullNuvemExplicit() {
     }
   } catch (e) {
     log("AVISO passo1b: " + (e && e.message ? e.message : e));
+  }
+
+  /* Senhas: API oficial stripa segredos — repor sempre a partir do Redis. */
+  try {
+    const redisAuth = await pullFromUpstash();
+    if (redisAuth.ok && redisAuth.row && redisAuth.row.payload) {
+      mergedPayload.dk_funcionarios_access = mergeFuncionariosCloudAuth(
+        mergedPayload.dk_funcionarios_access,
+        redisAuth.row.payload.dk_funcionarios_access
+      );
+      const nSec = Array.isArray(mergedPayload.dk_funcionarios_access)
+        ? mergedPayload.dk_funcionarios_access.filter(temSegredoFuncionario).length
+        : 0;
+      log("passo1c: senhas Redis → servidor authSecrets=" + nSec);
+    } else {
+      log("AVISO passo1c: Redis sem senhas (" + (redisAuth.reason || "?") + ")");
+    }
+  } catch (e) {
+    log("AVISO passo1c: " + (e && e.message ? e.message : e));
   }
 
   const saved = writeLocal({ payload: mergedPayload, updated_at: mergedAt });

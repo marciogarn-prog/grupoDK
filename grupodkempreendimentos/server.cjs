@@ -371,11 +371,24 @@ const server = http.createServer((req, res) => {
       return [];
     }
   }
-  function writeSnapshotKeyList(key, list) {
+  async function writeSnapshotKeyList(key, list) {
     const store = localSnapshot.readStore() || { payload: {}, updated_at: null };
     const payload = store.payload && typeof store.payload === "object" ? { ...store.payload } : {};
-    payload[key] = Array.isArray(list) ? list : [];
-    return localSnapshot.writeStore(payload, new Date().toISOString());
+    let next = Array.isArray(list) ? list : [];
+    /* Senhas: servidor local manda; POST sem senhaUpdatedAt mais novo não reaplica senha velha. */
+    if (key === "dk_funcionarios_access") {
+      const prev = Array.isArray(payload.dk_funcionarios_access) ? payload.dk_funcionarios_access : [];
+      next =
+        typeof localSnapshot.mergeFuncionariosAccess === "function"
+          ? localSnapshot.mergeFuncionariosAccess(prev, next)
+          : next;
+    }
+    payload[key] = next;
+    const durable =
+      typeof localSnapshot.writeStoreDurable === "function"
+        ? localSnapshot.writeStoreDurable
+        : async (p, u) => localSnapshot.writeStore(p, u);
+    return durable(payload, new Date().toISOString());
   }
 
   function handleCadastroLista(res, req, key) {
@@ -390,12 +403,27 @@ const server = http.createServer((req, res) => {
       return;
     }
     if (req.method === "GET") {
+      const cached =
+        typeof localSnapshot.getCachedListJson === "function" ? localSnapshot.getCachedListJson(key) : null;
+      if (cached) {
+        res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+        res.end(cached);
+        return;
+      }
       let data = snapshotKeyList(key);
       if (key === "dk_clientes_cadastro" && (!data || !data.length)) {
         data = readLocalClientesSync();
       }
+      const body = JSON.stringify({ ok: true, local: true, source: "servidor_local", data });
+      if (typeof localSnapshot.setCachedListJson === "function") {
+        try {
+          localSnapshot.setCachedListJson(key, body);
+        } catch {
+          /* ignore */
+        }
+      }
       res.writeHead(200);
-      res.end(JSON.stringify({ ok: true, local: true, source: "servidor_local", data }));
+      res.end(body);
       return;
     }
     if (req.method === "POST") {
@@ -407,23 +435,26 @@ const server = http.createServer((req, res) => {
           return;
         }
         const list = Array.isArray(body?.data) ? body.data : [];
-        try {
-          const row = writeSnapshotKeyList(key, list);
-          if (key === "dk_clientes_cadastro") writeLocalClientesSync(list);
-          res.writeHead(200);
-          res.end(
-            JSON.stringify({
-              ok: true,
-              local: true,
-              source: "servidor_local",
-              count: list.length,
-              updated_at: row && row.updated_at ? row.updated_at : null,
-            })
-          );
-        } catch (eWrite) {
-          res.writeHead(500);
-          res.end(JSON.stringify({ ok: false, error: String(eWrite && eWrite.message ? eWrite.message : eWrite) }));
-        }
+        Promise.resolve()
+          .then(() => writeSnapshotKeyList(key, list))
+          .then((row) => {
+            if (key === "dk_clientes_cadastro") writeLocalClientesSync(list);
+            res.writeHead(200);
+            res.end(
+              JSON.stringify({
+                ok: true,
+                local: true,
+                source: "servidor_local",
+                count: list.length,
+                updated_at: row && row.updated_at ? row.updated_at : null,
+                durable: true,
+              })
+            );
+          })
+          .catch((eWrite) => {
+            res.writeHead(500);
+            res.end(JSON.stringify({ ok: false, error: String(eWrite && eWrite.message ? eWrite.message : eWrite) }));
+          });
       });
       return;
     }
@@ -581,6 +612,156 @@ const server = http.createServer((req, res) => {
       res.writeHead(500);
       res.end(JSON.stringify({ ok: false, reason: String(e && e.message ? e.message : e) }));
     }
+    return;
+  }
+
+  // Lançamento de aluguel (APP offline): grava no snapshot local — sem nuvem.
+  if (pathname === "/api/dk-lancamento-nuvem") {
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader(
+      "Access-Control-Allow-Headers",
+      "Content-Type, Authorization, X-DK-Portal-Token, X-DK-Deploy-Channel, X-DK-Client-Protocol, X-DK-User-Active"
+    );
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    res.setHeader("Cache-Control", "no-store");
+    if (req.method === "OPTIONS") {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+    if (req.method === "GET") {
+      res.writeHead(200);
+      res.end(JSON.stringify({ ok: true, success: true, local: true, fonte: "servidor_local", itens: [] }));
+      return;
+    }
+    if (req.method !== "POST") {
+      res.writeHead(405);
+      res.end(JSON.stringify({ ok: false, reason: "method" }));
+      return;
+    }
+    readJsonBody(req, (err, body) => {
+      if (err) {
+        const code = String(err.message || "") === "payload_too_large" ? 413 : 400;
+        res.writeHead(code);
+        res.end(JSON.stringify({ ok: false, reason: String(err.message || "invalid_request") }));
+        return;
+      }
+      try {
+        const dig = (v) => String(v || "").replace(/\D/g, "");
+        const nc = dig(body?.numeroContrato || body?.pagamento?.numeroContrato).slice(0, 20);
+        const pagamento =
+          body && body.pagamento && typeof body.pagamento === "object" ? { ...body.pagamento } : null;
+        if (!nc || !pagamento) {
+          res.writeHead(400);
+          res.end(JSON.stringify({ ok: false, reason: "lancamento_incompleto" }));
+          return;
+        }
+        const proto = String(pagamento.protocoloLancamento || "").trim();
+        if (!proto) {
+          res.writeHead(400);
+          res.end(JSON.stringify({ ok: false, reason: "lancamento_incompleto" }));
+          return;
+        }
+        const store = localSnapshot.readStore() || { payload: {}, updated_at: null };
+        const payload = store.payload && typeof store.payload === "object" ? { ...store.payload } : {};
+        const locs = Array.isArray(payload.dk_locacoes_cadastro) ? payload.dk_locacoes_cadastro.slice() : [];
+        const idx = locs.findIndex((l) => dig(l?.numeroContrato || l?.protocolo).slice(0, 20) === nc);
+        if (idx < 0) {
+          res.writeHead(404);
+          res.end(JSON.stringify({ ok: false, reason: "locacao_nao_encontrada", message: "Protocolo não encontrado no servidor local." }));
+          return;
+        }
+        const loc = { ...locs[idx] };
+        const lista = Array.isArray(loc.portalLancamentosAluguel) ? loc.portalLancamentosAluguel.slice() : [];
+        const ja = lista.findIndex((p) => String(p?.protocoloLancamento || "").trim() === proto);
+        if (ja >= 0) {
+          res.writeHead(200);
+          res.end(
+            JSON.stringify({
+              ok: true,
+              success: true,
+              fonte: "servidor_local",
+              local: true,
+              protocolo: proto,
+              idempotente: true,
+            })
+          );
+          return;
+        }
+        const dataPag = String(pagamento.data || pagamento.dataPagamento || "").trim();
+        const valorPag = Number(pagamento.valor);
+        const tipo = String(pagamento.tipoMovimento || "").trim().toUpperCase();
+        const ehAluguel = !tipo || tipo === "PAGAMENTO" || tipo === "ALUGUEL";
+        if (ehAluguel && dataPag && Number.isFinite(valorPag) && valorPag > 0) {
+          const dup = lista.some((p) => {
+            const t = String(p?.tipoMovimento || "").trim().toUpperCase();
+            const alug = !t || t === "PAGAMENTO" || t === "ALUGUEL";
+            if (!alug) return false;
+            const v = Number(p?.valor);
+            if (!Number.isFinite(v) || Math.round(v * 100) !== Math.round(valorPag * 100)) return false;
+            return String(p?.data || p?.dataPagamento || "").trim() === dataPag;
+          });
+          if (dup) {
+            res.writeHead(409);
+            res.end(
+              JSON.stringify({
+                ok: false,
+                success: false,
+                reason: "duplicate_payment_same_day_value",
+                message: "Já existe um pagamento com o mesmo valor nesta data neste contrato.",
+              })
+            );
+            return;
+          }
+        }
+        lista.push(pagamento);
+        loc.portalLancamentosAluguel = lista;
+        locs[idx] = loc;
+        payload.dk_locacoes_cadastro = locs;
+
+        const espelho = Array.isArray(payload.dk_pagamentos_locacao_espelho_v1)
+          ? payload.dk_pagamentos_locacao_espelho_v1.slice()
+          : [];
+        if (!espelho.some((p) => String(p?.protocoloLancamento || "").trim() === proto)) {
+          espelho.push({
+            ...pagamento,
+            numeroContrato: nc,
+            cpfContrato: dig(body?.cpf || loc.cpf).slice(0, 11),
+            placaContrato: String(body?.placa || loc.placa || "").trim(),
+            nomeCliente: String(loc.nome || loc.nomeCliente || "").trim(),
+          });
+          payload.dk_pagamentos_locacao_espelho_v1 = espelho;
+        }
+
+        const durable =
+          typeof localSnapshot.writeStoreDurable === "function"
+            ? localSnapshot.writeStoreDurable
+            : async (p, u) => localSnapshot.writeStore(p, u);
+        Promise.resolve(durable(payload, new Date().toISOString()))
+          .then((row) => {
+            res.writeHead(200);
+            res.end(
+              JSON.stringify({
+                ok: true,
+                success: true,
+                fonte: "servidor_local",
+                local: true,
+                durable: true,
+                protocolo: proto,
+                revision: row && row.updated_at ? row.updated_at : null,
+              })
+            );
+          })
+          .catch((e) => {
+            res.writeHead(500);
+            res.end(JSON.stringify({ ok: false, reason: String(e && e.message ? e.message : e) }));
+          });
+      } catch (e) {
+        res.writeHead(500);
+        res.end(JSON.stringify({ ok: false, reason: String(e && e.message ? e.message : e) }));
+      }
+    });
     return;
   }
 

@@ -5375,6 +5375,8 @@
       return;
     }
     f.senha = nova;
+    f.senhaHash = "";
+    f.senhaUpdatedAt = Date.now();
     f.updatedAt = new Date().toISOString();
     f.mustChangePassword = false;
     if (typeof saveFuncionariosAccess === "function") saveFuncionariosAccess();
@@ -12534,6 +12536,8 @@
     funcionariosAccess.push({
       cpf: cpfRaw,
       senha: typeof SENHA_INICIAL_OPERACAO !== "undefined" ? SENHA_INICIAL_OPERACAO : "123456",
+      senhaHash: "",
+      senhaUpdatedAt: Date.now(),
       nome,
       role: "operacao",
       blocked: false,
@@ -12733,6 +12737,8 @@
       return;
     }
     f.senha = senhaIni;
+    f.senhaHash = "";
+    f.senhaUpdatedAt = Date.now();
     f.updatedAt = new Date().toISOString();
     f.mustChangePassword = true;
     saveFuncionariosAccess();
