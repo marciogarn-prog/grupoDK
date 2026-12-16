@@ -1,23 +1,7 @@
 /**
- * Sincronização horária (padrão): SÓ UPLOAD servidor → nuvem (APPEND-ONLY).
- * - Lê o snapshot local do almoxarifado
- * - Lê o que já está na nuvem e funde: a nuvem nunca perde registos pelo envio do servidor
- * - O servidor só pode ACRESCENTAR informações na nuvem
- * - NÃO puxa nada da nuvem para o disco do servidor automaticamente
- *
- * Agenda oficial (titular):
- *   :00 de cada hora → upload servidor → nuvem  (sem flags / mainUploadOnly)
- *   :02 de cada hora → verificação de sincronismo (--verify)
- *       Se faltar dado na nuvem: só sobe de novo (servidor → nuvem).
- *       NUNCA transfere nuvem → servidor neste ciclo.
- *
- * Download nuvem → servidor: SOMENTE com ordem explícita:
- *   node scripts/dk-sync-hora-nuvem.mjs --pull-nuvem
- *   ou: node scripts/dk-pull-nuvem-servidor.mjs
- *
- * Agendar:
- *   DK-Sync-Hora-Upload    → run-sync-hora-upload.cmd
- *   DK-Sync-Hora-Verificar → run-sync-hora-verificar.cmd
+ * LEGADO — DESATIVADO pelo titular (corte almox ↔ nuvem).
+ * Fluxo novo: PC CEO puxa backup horário + e-mail 02:00 + login CEO sobe à nuvem.
+ * Só corre com --force-legacy (manutenção excepcional).
  */
 import fs from "fs";
 import path from "path";
@@ -43,6 +27,11 @@ function log(msg) {
   } catch {
     /* ignore */
   }
+}
+
+if (!process.argv.includes("--force-legacy")) {
+  log("DESATIVADO: sync almox↔nuvem cortado pelo titular. Use backup PC CEO / e-mail 02:00 / login CEO.");
+  process.exit(0);
 }
 
 function loadEnvFile(filePath) {
