@@ -1,0 +1,31 @@
+---
+description: Corte almox↔nuvem — backup PC CEO horário + e-mail 02:00 + login CEO sobe à nuvem
+alwaysApply: true
+---
+
+# Backup DK (substitui sync horário almox ↔ nuvem)
+
+## Corte
+
+- **Proibido** qualquer comunicação automática servidor almox ↔ nuvem.
+- Tarefas desabilitadas no almox: `DK-Sync-Hora-Upload`, `DK-Sync-Hora-Verificar`, `DK-Sync-VMs-Nuvem`.
+- Scripts `run-sync-hora-*.cmd` e `dk-sync-hora-nuvem.mjs` saem sem enviar (só `--force-legacy` em manutenção).
+
+## Fluxo oficial
+
+1. **PC CEO (esta máquina)** — se estiver na rede DK (`192.168.1.x`), puxa backup do almox (`192.168.1.107:3000`) de hora em hora → `C:\DK-BACKUP\almox\`.
+   - Daemon local: `127.0.0.1:17850` (`scripts/dk-backup-pc-servidor.mjs`)
+   - Tarefas: `DK-Backup-PC-Daemon`, `DK-Backup-PC-Hora`
+
+2. **Almox às 02:00** — e-mail com backup completo para `marciogarn@gmail.com`, assunto **dados servidor dk**.
+   - Tarefa: `DK-Backup-Email-Madrugada` → `run-backup-email-madrugada.cmd`
+
+3. **Login Administrador CEO no sistema online** — os backups pendentes nesta PC sobem para a nuvem (append-only).
+   - API: `/api/dk-backup-pc-import`
+
+## Direcção dos dados
+
+- Almox → PC CEO (pull horário, só na rede DK)
+- Almox → e-mail (02:00)
+- PC CEO → nuvem (somente no login CEO online)
+- **Nunca** nuvem → almox no automático

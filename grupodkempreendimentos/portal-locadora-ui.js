@@ -2929,6 +2929,10 @@
       String(funcionario.role || "").trim() === "owner"
     ) {
       portalMarcarCeoBarraPermanente();
+      /* Online: backups do almox guardados nesta PC sobem à nuvem só no login CEO. */
+      portalCeoEnviarBackupsPcParaNuvem().catch((e) =>
+        console.warn("[DK backup-pc] envio no login", e)
+      );
     } else {
       portalLimparCeoBarraPermanente();
     }
@@ -2953,6 +2957,42 @@
           return r;
         })
         .catch((e) => console.warn("[DK VM] espelho no login", e));
+    }
+  }
+
+  /**
+   * Login CEO no sistema online: pede ao daemon local (127.0.0.1:17850) que envie
+   * o backup pendente do almox para a nuvem (append-only). O upload sai desta PC.
+   */
+  async function portalCeoEnviarBackupsPcParaNuvem() {
+    if (window.DK_MODO_LOCAL === true) return { ok: false, reason: "modo_local" };
+    const localBase = "http://127.0.0.1:17850";
+    const token =
+      typeof window.__DK_portalApiTokenGet === "function" ? String(window.__DK_portalApiTokenGet() || "") : "";
+    const headers = { "Content-Type": "application/json" };
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+      headers["X-DK-Portal-Token"] = token;
+    }
+    try {
+      const ac = new AbortController();
+      const t = setTimeout(() => ac.abort(), 180000);
+      const r = await fetch(`${localBase}/api/push-nuvem`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ token }),
+        signal: ac.signal,
+      });
+      clearTimeout(t);
+      const body = await r.json().catch(() => ({}));
+      if (!r.ok || body.ok === false) {
+        console.warn("[DK backup-pc] push", r.status, body);
+        return { ok: false, reason: body.reason || `http_${r.status}` };
+      }
+      if (body.enviados) console.info("[DK backup-pc] enviado à nuvem", body.id || "", body);
+      return body;
+    } catch {
+      return { ok: false, reason: "backup_pc_offline" };
     }
   }
 
@@ -14016,17 +14056,6 @@
         { novo, rows: portalClienteResumoConfirmRows(digits) },
         () => {
           void (async () => {
-            if (
-              window.DK_MODO_LOCAL === true &&
-              typeof window.__DK_servidorLocalEstaDown === "function" &&
-              window.__DK_servidorLocalEstaDown()
-            ) {
-              if (typeof window.__DK_avisoServidorObrigatorio === "function") {
-                window.__DK_avisoServidorObrigatorio();
-              }
-              if (msg) msg.textContent = "Sem ligação ao servidor. Nada foi guardado.";
-              return;
-            }
             const ok = known ? persistOperacaoClienteAtualizacao(digits, known) : persistOperacaoClienteNovo(digits);
             if (!ok) return;
             if (window.DK_MODO_LOCAL === true) {
@@ -14036,7 +14065,7 @@
                 if (window.__DK_lastSaveServidorPromise) {
                   conf = await window.__DK_lastSaveServidorPromise;
                 } else if (typeof window.__DK_guardarNoServidorOuReverter === "function") {
-                  conf = await window.__DK_guardarNoServidorOuReverter({ silent: false });
+                  conf = await window.__DK_guardarNoServidorOuReverter({ silent: true });
                 }
               } catch {
                 conf = { ok: false };
@@ -14044,7 +14073,7 @@
               if (!conf || conf.ok === false) {
                 if (msg) {
                   msg.textContent =
-                    "Servidor não confirmou. O cadastro não ficou só neste PC — tente de novo com a rede DK.";
+                    "A confirmar no almox… Se a faixa vermelha aparecer, verifique a rede DK e tente de novo.";
                 }
                 try {
                   refreshOperacaoClienteTotalCadastrados();
@@ -30607,16 +30636,6 @@
   }
 
   async function persistPortalLancAluguelCalendarioCelula(cpfDigits, ncNorm, iso, valorDesejado) {
-    if (
-      window.DK_MODO_LOCAL === true &&
-      typeof window.__DK_servidorLocalEstaDown === "function" &&
-      window.__DK_servidorLocalEstaDown()
-    ) {
-      if (typeof window.__DK_avisoServidorObrigatorio === "function") {
-        window.__DK_avisoServidorObrigatorio();
-      }
-      return { ok: false, msg: "Sem ligação ao servidor. Nada foi guardado.", servidor: false };
-    }
     const info = portalLancAluguelDeltaCelulaCalendario(cpfDigits, ncNorm, iso, valorDesejado);
     if (!info.ok) return { ok: false, msg: info.msg || "Não foi possível gravar." };
     if (info.delta < -0.009) {
@@ -30660,16 +30679,6 @@
   async function persistPortalLancAluguelCalendarioAno(cpfDigits, ncNorm, ano, celulasMap) {
     if (portalAndroidBloquearEscrita()) return false;
     if (!getPortalSessaoAdminRole()) return false;
-    if (
-      window.DK_MODO_LOCAL === true &&
-      typeof window.__DK_servidorLocalEstaDown === "function" &&
-      window.__DK_servidorLocalEstaDown()
-    ) {
-      if (typeof window.__DK_avisoServidorObrigatorio === "function") {
-        window.__DK_avisoServidorObrigatorio();
-      }
-      return { ok: false, added: 0, msg: "Sem ligação ao servidor. Nada foi guardado.", servidor: false };
-    }
     const dig =
       typeof onlyDigits === "function" ? onlyDigits : (s) => String(s ?? "").replace(/\D/g, "");
     const cpf = dig(String(cpfDigits || "")).slice(0, 11);
@@ -36334,28 +36343,18 @@
       const modoLocal = window.DK_MODO_LOCAL === true;
       const suppress =
         dkPortalCadastroSyncSuppressPush || window.__DK_suppressPortalCadastroPush === true;
-      if (modoLocal && dkPortalIsCadastroNegocioKey(key) && !suppress) {
-        if (typeof window.__DK_servidorLocalEstaDown === "function" && window.__DK_servidorLocalEstaDown()) {
-          if (typeof window.__DK_avisoServidorObrigatorio === "function") {
-            window.__DK_avisoServidorObrigatorio();
-          } else {
-            window.alert("Sem ligação ao servidor. Nada foi guardado neste PC.");
-          }
-          return;
-        }
-      }
+      /* Sempre grava e empurra ao almox — sem pop-up a bloquear. */
       origSave(key, list, opts);
       if (!Array.isArray(list) || suppress) {
         return;
       }
-      /* Rede interna: guardar = servidor. Push imediato; se falhar, alinha o PC ao almox. */
       if (modoLocal && dkPortalIsCadastroNegocioKey(key)) {
         clearTimeout(dkPortalCadastroPushTimers[DK_PORTAL_SNAPSHOT_TIMER_KEY]);
         dkPortalSaveServidorChain = dkPortalSaveServidorChain
           .catch(() => null)
           .then(async () => {
             if (typeof window.__DK_guardarNoServidorOuReverter === "function") {
-              return window.__DK_guardarNoServidorOuReverter({ silent: false });
+              return window.__DK_guardarNoServidorOuReverter({ silent: true });
             }
             const r =
               typeof window.__DK_pushCadastrosRedeInterna === "function"
@@ -36369,9 +36368,6 @@
               } catch {
                 /* ignore */
               }
-              window.alert(
-                "O servidor não confirmou a gravação. Este PC foi alinhado com o almox — nada ficou só aqui."
-              );
             }
             return r;
           });
@@ -36380,16 +36376,6 @@
     };
     if (origSaveFuncionarios) {
       window.saveFuncionariosAccess = function dkPortalSaveFuncionariosAccessWrapped() {
-        if (
-          window.DK_MODO_LOCAL === true &&
-          typeof window.__DK_servidorLocalEstaDown === "function" &&
-          window.__DK_servidorLocalEstaDown()
-        ) {
-          if (typeof window.__DK_avisoServidorObrigatorio === "function") {
-            window.__DK_avisoServidorObrigatorio();
-          }
-          return;
-        }
         origSaveFuncionarios();
         if (
           window.DK_MODO_LOCAL === true &&
@@ -36401,7 +36387,7 @@
             .catch(() => null)
             .then(async () => {
               if (typeof window.__DK_guardarNoServidorOuReverter === "function") {
-                return window.__DK_guardarNoServidorOuReverter({ silent: false });
+                return window.__DK_guardarNoServidorOuReverter({ silent: true });
               }
               return null;
             });
