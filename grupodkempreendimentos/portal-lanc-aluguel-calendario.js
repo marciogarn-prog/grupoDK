@@ -175,7 +175,18 @@
     return v;
   }
 
-  let gravandoCelula = false;
+  const gravandoPorIso = new Set();
+
+  function direcaoTeclaCalendario(e) {
+    const key = String(e.key || "");
+    const code = Number(e.keyCode || e.which || 0);
+    if (key === "Enter" || code === 13) return e.shiftKey ? "enter-up" : "enter";
+    if (key === "ArrowDown" || code === 40) return "down";
+    if (key === "ArrowUp" || code === 38) return "up";
+    if (key === "ArrowLeft" || code === 37) return "left";
+    if (key === "ArrowRight" || code === 39) return "right";
+    return "";
+  }
 
   async function gravarCelulaCalendario(inp, opts) {
     const silent = Boolean(opts && opts.silent);
@@ -187,10 +198,11 @@
     }
     const iso = inp.getAttribute("data-iso");
     if (!iso) return { ok: false };
+    if (gravandoPorIso.has(iso)) return { ok: true, skipped: true, pending: true };
     const desired = formatarCelula(inp);
     const fn = window.__DK_persistPortalLancAluguelCalendarioCelula;
     if (typeof fn !== "function") {
-      if (!silent && msg) msg.textContent = "Função de gravação indisponível.";
+      if (!silent && msg) msg.textContent = "Função de gravação indisponível. Actualize o APP.";
       return { ok: false };
     }
     if (
@@ -205,7 +217,15 @@
       }
       return { ok: false, servidor: false };
     }
-    const res = await fn(ctx.cpfDigits, ctx.proto, iso, desired);
+    gravandoPorIso.add(iso);
+    let res = null;
+    try {
+      res = await fn(ctx.cpfDigits, ctx.proto, iso, desired);
+    } catch (err) {
+      res = { ok: false, msg: String(err && err.message ? err.message : err || "erro") };
+    } finally {
+      gravandoPorIso.delete(iso);
+    }
     if (res?.reduzido) {
       const cur = Number(res.current) || 0;
       inp.value = cur > 0 ? fmtVal(cur) : "";
@@ -254,23 +274,39 @@
     return res;
   }
 
-  async function gravarEMoverCelula(inp, dir) {
-    if (gravandoCelula || !inp) return;
-    gravandoCelula = true;
-    try {
-      const root = inp.closest(".portal-lanc-cal-ano") || document.getElementById("portalLancAluguelCalCorpo");
-      const res = await gravarCelulaCalendario(inp, { silent: false });
-      if (res && res.ok === false && res.servidor === false) return;
-      if (res && res.ok === false && res.reduzido) {
-        /* valor reposto; ainda permite navegar */
-      } else if (res && res.ok === false && !res.skipped) {
-        return;
+  /**
+   * Excel: primeiro move o cursor; a gravação segue em paralelo.
+   * Assim Enter/setas nunca ficam presos à espera do servidor.
+   */
+  function gravarEMoverCelula(inp, dir) {
+    if (!inp) return;
+    const root =
+      inp.closest(".portal-lanc-cal-ano") || document.getElementById("portalLancAluguelCalCorpo");
+    formatarCelula(inp);
+    const next = root ? encontrarCelulaVizinha(root, inp, dir) : null;
+    if (next) {
+      /* focus no mesmo tick do keydown — WebView/Edge respeitam melhor. */
+      try {
+        next.focus({ preventScroll: false });
+        next.select();
+      } catch {
+        focarCelula(next);
       }
-      const next = root ? encontrarCelulaVizinha(root, inp, dir) : null;
-      if (next) focarCelula(next);
-    } finally {
-      gravandoCelula = false;
     }
+    void gravarCelulaCalendario(inp, { silent: false });
+  }
+
+  function onCalendarioKeydownCapture(e) {
+    const t = e.target;
+    if (!t || !t.classList || !t.classList.contains("portal-lanc-cal-val")) return;
+    const modal = document.getElementById("portalLancAluguelCalModal");
+    if (!modal || modal.classList.contains("hidden")) return;
+    const dir = direcaoTeclaCalendario(e);
+    if (!dir) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (typeof e.stopImmediatePropagation === "function") e.stopImmediatePropagation();
+    gravarEMoverCelula(t, dir);
   }
 
   function bindCalendarioInputs(root) {
@@ -284,19 +320,6 @@
         inp.value = v > 0 ? fmtVal(v) : "";
         const tr = inp.closest(".portal-lanc-cal-week");
         if (tr) semanaTotalLinha(tr);
-      });
-      inp.addEventListener("keydown", (e) => {
-        const key = String(e.key || "");
-        let dir = "";
-        if (key === "Enter") dir = e.shiftKey ? "enter-up" : "enter";
-        else if (key === "ArrowDown") dir = "down";
-        else if (key === "ArrowUp") dir = "up";
-        else if (key === "ArrowLeft") dir = "left";
-        else if (key === "ArrowRight") dir = "right";
-        if (!dir) return;
-        e.preventDefault();
-        e.stopPropagation();
-        void gravarEMoverCelula(inp, dir);
       });
     });
     root.querySelectorAll(".portal-lanc-cal-mes").forEach((mesEl) => atualizarTotaisMes(mesEl));
@@ -519,8 +542,15 @@
     });
     document.getElementById("portalLancAluguelCalSalvarBtn")?.addEventListener("click", salvarCalendarioAno);
     document.getElementById("portalLancAluguelCalModal")?.addEventListener("click", (e) => {
-      if (e.target?.id === "portalLancAluguelCalModal") fecharModal();
+      if (e.target?.id === "portalLancAluguelCalModal" || e.target?.id === "portalLancAluguelCalModalBackdrop") {
+        fecharModal();
+      }
     });
+    /* Captura no documento: Enter/setas funcionam mesmo com outros handlers a roubar o bubble. */
+    if (!window.__DK_lancCalTecladoBound) {
+      window.__DK_lancCalTecladoBound = true;
+      document.addEventListener("keydown", onCalendarioKeydownCapture, true);
+    }
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bindUi);
