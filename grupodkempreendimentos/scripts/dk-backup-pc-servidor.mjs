@@ -239,7 +239,200 @@ function marcarEnviado(id, meta = {}) {
   return { ok: true, id, enviadoNuvemAt: row.enviadoNuvemAt };
 }
 
+const APPEND_UPLOAD_KEYS = [
+  "dk_clientes_cadastro",
+  "dk_veiculos_cadastro",
+  "dk_locacoes_cadastro",
+  "dk_funcionarios_access",
+  "dk_manutencoes_cadastro",
+  "dk_manutencoes_rapidas_v1",
+  "dk_pagamentos_auditoria_v1",
+  "dk_pagamentos_locacao_espelho_v1",
+  "dk_financeiro_ceo_despesas_v1",
+  "dk_financeiro_despesas_v1",
+  "dk_financeiro_ceo_fontes_v1",
+  "dk_financeiro_ceo_cartoes_v1",
+  "dk_financeiro_ceo_situacao_pag_v1",
+  "dk_portal_checklist_movimentacoes_v1",
+  "dk_portal_setor_movimentacoes_v1",
+  "dk_cliente_notificacoes",
+  "dk_audit_log",
+  "dk_portal_checklist_historico_v1",
+  "dk_cliente_docs_v1",
+  "dk_patrimonio_crlv_v1",
+  "dk_documentos_deposito_v1",
+];
+const MAX_UPLOAD_BYTES = 1_800_000;
+
+function byteLen(value) {
+  return Buffer.byteLength(JSON.stringify(value), "utf8");
+}
+
+function buildAppendOnlyChunks(localPayload) {
+  const src = localPayload && typeof localPayload === "object" ? localPayload : {};
+  const chunks = [];
+  let current = {};
+  let currentBytes = 64;
+
+  function flush() {
+    if (!Object.keys(current).length) return;
+    chunks.push(current);
+    current = {};
+    currentBytes = 64;
+  }
+
+  function addPair(key, value) {
+    const piece = { [key]: value };
+    const n = byteLen(piece);
+    if (n > MAX_UPLOAD_BYTES && Array.isArray(value)) {
+      flush();
+      let slice = [];
+      let sliceBytes = 64;
+      for (const item of value) {
+        const itemBytes = byteLen(item) + 8;
+        if (slice.length && sliceBytes + itemBytes > MAX_UPLOAD_BYTES) {
+          chunks.push({ [key]: slice });
+          slice = [];
+          sliceBytes = 64;
+        }
+        slice.push(item);
+        sliceBytes += itemBytes;
+      }
+      if (slice.length) chunks.push({ [key]: slice });
+      return;
+    }
+    if (Object.keys(current).length && currentBytes + n > MAX_UPLOAD_BYTES) flush();
+    current[key] = value;
+    currentBytes += n;
+  }
+
+  for (const key of APPEND_UPLOAD_KEYS) {
+    if (!Object.prototype.hasOwnProperty.call(src, key)) continue;
+    const value = src[key];
+    if (value == null) continue;
+    if (Array.isArray(value) && value.length === 0) continue;
+    addPair(key, value);
+  }
+  flush();
+  return chunks;
+}
+
+async function fetchCloudRevision(authToken) {
+  const ac = new AbortController();
+  const t = setTimeout(() => ac.abort(), 60000);
+  try {
+    const r = await fetch(`${CLOUD}/api/dk-cloud-snapshot?label=default&nocache=${Date.now()}`, {
+      headers: {
+        Authorization: `Bearer ${authToken}`,
+        "X-DK-Portal-Token": authToken,
+        Accept: "application/json",
+        "X-DK-Client-Protocol": "20260913",
+      },
+      signal: ac.signal,
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) return { ok: false, reason: `get_http_${r.status}` };
+    return {
+      ok: true,
+      revision: data.updated_at || data.revision || null,
+      hasPayload: Boolean(data.payload),
+    };
+  } catch (e) {
+    return { ok: false, reason: String(e && e.message) };
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+async function pushChunkToCloud(authToken, chunkPayload, updatedAt, baseRevision) {
+  const bodyObj = {
+    payload: chunkPayload,
+    updated_at: updatedAt,
+    mode: "append_only",
+  };
+  // Sem base_revision válida a API devolve 409 (revisao_conflito).
+  if (baseRevision) bodyObj.base_revision = baseRevision;
+  const body = JSON.stringify(bodyObj);
+  const ac = new AbortController();
+  const t = setTimeout(() => ac.abort(), 150000);
+  try {
+    const r = await fetch(`${CLOUD}/api/dk-cloud-snapshot?nocache=${Date.now()}`, {
+      method: "POST",
+      signal: ac.signal,
+      headers: {
+        Authorization: `Bearer ${authToken}`,
+        "X-DK-Portal-Token": authToken,
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        "X-DK-Client-Protocol": "20260913",
+        "X-DK-Upload-Mode": "append_only",
+      },
+      body,
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      const detail =
+        (data && (data.reason || data.error || data.message)) ||
+        (typeof data === "object" ? JSON.stringify(data).slice(0, 200) : String(data || ""));
+      return {
+        ok: false,
+        reason: `api_http_${r.status}`,
+        detail,
+        revision: data && (data.updated_at || data.revision),
+        bytes: Buffer.byteLength(body, "utf8"),
+      };
+    }
+    return {
+      ok: true,
+      revision: data.updated_at || data.revision || updatedAt,
+      bytes: Buffer.byteLength(body, "utf8"),
+    };
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+async function pushGzipToRedis(item) {
+  const kvUrl = String(process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || "").replace(/\/$/, "");
+  const kvTok = String(process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || "").trim();
+  if (!kvUrl || !kvTok) return { ok: false, reason: "redis_env_missing" };
+  const full = path.join(DIR, item.file);
+  const gz = fs.readFileSync(full);
+  const b64 = gz.toString("base64");
+  const meta = JSON.stringify({
+    at: new Date().toISOString(),
+    id: item.id,
+    bytes: gz.length,
+    pulledAt: item.pulledAt || null,
+    updated_at: item.updated_at || null,
+    counts: item.counts || null,
+    source: "dk-backup-pc",
+  });
+  const setGz = await fetch(kvUrl, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${kvTok}`, "Content-Type": "application/json" },
+    body: JSON.stringify(["SET", "dk:portal:backup_pc:latest:gz", b64]),
+  });
+  const setMeta = await fetch(kvUrl, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${kvTok}`, "Content-Type": "application/json" },
+    body: JSON.stringify(["SET", "dk:portal:backup_pc:latest:meta", meta]),
+  });
+  const gzText = await setGz.text();
+  const metaText = await setMeta.text();
+  if (!setGz.ok || !/OK/i.test(gzText)) {
+    return { ok: false, reason: "redis_set_gz_failed", detail: gzText.slice(0, 180), status: setGz.status };
+  }
+  if (!setMeta.ok || !/OK/i.test(metaText)) {
+    return { ok: false, reason: "redis_set_meta_failed", detail: metaText.slice(0, 180), status: setMeta.status };
+  }
+  return { ok: true, via: "redis_backup_gz", bytes: gz.length, id: item.id };
+}
+
 async function pushPendenteParaNuvem(portalToken) {
+  // Recarrega env do ficheiro local (token do almox / Vercel)
+  loadEnvFile(path.join("C:\\DK-BACKUP", "dk-backup-pc.env"));
+
   const list = listPendentes();
   if (!list.length) return { ok: true, reason: "sem_pendentes", enviados: 0 };
   const item = list[0];
@@ -249,132 +442,79 @@ async function pushPendenteParaNuvem(portalToken) {
     return { ok: false, reason: "payload_invalido", id: item.id };
   }
 
-  let neverLose;
-  try {
-    neverLose = require("../lib/dk-append-only-merge.cjs").neverLoseCadastroPayload;
-  } catch (e) {
-    return { ok: false, reason: "merge_lib", detail: String(e && e.message) };
+  // 1) Caminho fiável: backup gzip completo no Redis (nuvem KV).
+  // O snapshot oficial (~10MB) rebenta o limite do Redis/Vercel no merge append-only.
+  log(`PUSH redis-gz start id=${item.id}`);
+  const redisPush = await pushGzipToRedis(item);
+  if (!redisPush.ok) {
+    log(`PUSH redis-gz FAIL ${redisPush.reason} ${redisPush.detail || ""}`);
+    return { ok: false, reason: redisPush.reason, detail: redisPush, id: item.id };
   }
+  log(`PUSH redis-gz ok id=${item.id} bytes=${redisPush.bytes}`);
 
-  const headers = {
-    "Content-Type": "application/json",
-    Accept: "application/json",
-  };
+  // 2) Tentativa best-effort de fundir listas críticas no snapshot oficial (pode falhar).
   const tok = String(portalToken || "").trim();
-  const service =
-    String(process.env.DK_PORTAL_SYNC_TOKEN || process.env.DK_API_TOKEN || process.env.CRON_SECRET || "").trim();
-  if (tok) {
-    headers.Authorization = `Bearer ${tok}`;
-    headers["X-DK-Portal-Token"] = tok;
-  } else if (service) {
-    headers.Authorization = `Bearer ${service}`;
-    headers["X-DK-Portal-Token"] = service;
-    headers["x-dk-backup-secret"] = service;
-  } else {
-    return { ok: false, reason: "sem_token" };
-  }
-
-  // 1) Lê revisão atual na nuvem
-  let existingPayload = {};
-  let baseRevision = null;
-  try {
-    const g = await fetch(`${CLOUD}/api/dk-cloud-snapshot?label=default`, { headers });
-    const gj = await g.json().catch(() => ({}));
-    if (g.ok && gj && gj.payload && typeof gj.payload === "object") {
-      existingPayload = gj.payload;
-      baseRevision = gj.updated_at || gj.revision || null;
-    }
-  } catch (e) {
-    log(`push get nuvem err ${e && e.message}`);
-  }
-
-  const merged = neverLose(existingPayload, payload);
-  const updated_at = new Date().toISOString();
-
-  // Preferência: upsert direto no Supabase (evita limite ~4.5MB do Vercel).
-  const supaUrl = String(
-    process.env.SUPABASE_URL ||
-      process.env.VITE_SUPABASE_URL ||
-      "https://ppxtwqvzgujllfzarpuz.supabase.co"
-  ).replace(/\/$/, "");
-  const supaKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
-  if (supaUrl && supaKey) {
+  const service = String(
+    process.env.DK_PORTAL_SYNC_TOKEN || process.env.DK_API_TOKEN || process.env.CRON_SECRET || ""
+  ).trim();
+  const authToken = tok || service;
+  let official = { ok: false, reason: "skipped" };
+  if (authToken) {
     try {
-      const corpo = JSON.stringify({
-        label: "default",
-        payload: merged,
-        updated_at,
-      });
-      const res = await fetch(`${supaUrl}/rest/v1/dk_cloud_snapshots?on_conflict=label`, {
-        method: "POST",
-        headers: {
-          apikey: supaKey,
-          Authorization: `Bearer ${supaKey}`,
-          "Content-Type": "application/json",
-          Prefer: "resolution=merge-duplicates,return=minimal",
-        },
-        body: corpo,
-      });
-      if (res.ok) {
-        const marked = marcarEnviado(item.id, { revision: updated_at, via: "supabase_direct" });
-        log(`PUSH ok id=${item.id} via=supabase_direct bytes=${corpo.length}`);
-        return { ok: true, enviados: 1, id: item.id, via: "supabase_direct", marked, revision: updated_at };
+      const smallKeys = ["dk_funcionarios_access", "dk_clientes_cadastro", "dk_veiculos_cadastro", "dk_locacoes_cadastro"];
+      const small = {};
+      for (const k of smallKeys) {
+        if (payload[k] != null) small[k] = payload[k];
       }
-      const detail = await res.text().catch(() => "");
-      log(`PUSH supabase_fail ${res.status} ${detail.slice(0, 180)}`);
+      const chunks = buildAppendOnlyChunks(small);
+      const gotRev = await fetchCloudRevision(authToken);
+      let baseRev = gotRev.ok ? gotRev.revision : null;
+      let okChunks = 0;
+      if (baseRev && chunks.length) {
+        for (let i = 0; i < chunks.length; i++) {
+          let u = await pushChunkToCloud(authToken, chunks[i], new Date().toISOString(), baseRev);
+          if (!u.ok && /busy|conflito/i.test(String(u.detail || ""))) {
+            await new Promise((r) => setTimeout(r, 8000));
+            const fresh = await fetchCloudRevision(authToken);
+            if (fresh.ok && fresh.revision) baseRev = fresh.revision;
+            u = await pushChunkToCloud(authToken, chunks[i], new Date().toISOString(), baseRev);
+          }
+          if (u.ok) {
+            okChunks += 1;
+            baseRev = u.revision || baseRev;
+          } else {
+            log(`  oficial lote ${i + 1} skip ${u.reason} ${u.detail || ""}`);
+            break;
+          }
+        }
+      }
+      official = { ok: okChunks > 0, okChunks, revision: baseRev };
+      log(`PUSH oficial best-effort okChunks=${okChunks}`);
     } catch (e) {
-      log(`PUSH supabase_err ${e && e.message}`);
+      official = { ok: false, reason: String(e && e.message) };
+      log(`PUSH oficial err ${official.reason}`);
     }
   }
 
-  // Fallback HTTP portal (pode falhar se payload grande)
-  const tryBodies = [
-    {
-      url: `${CLOUD}/api/dk-backup-pc-import`,
-      body: {
-        payload: merged,
-        updated_at,
-        backupId: item.id,
-        pulledAt: item.pulledAt || env.pulledAt || null,
-      },
-    },
-    {
-      url: `${CLOUD}/api/dk-cloud-snapshot`,
-      body: {
-        label: "default",
-        payload: merged,
-        updated_at,
-        base_revision: baseRevision,
-        source: "dk-backup-pc",
-      },
-    },
-  ];
-
-  let lastFail = null;
-  for (const t of tryBodies) {
-    try {
-      const res = await fetch(t.url, {
-        method: "POST",
-        headers,
-        body: JSON.stringify(t.body),
-      });
-      const j = await res.json().catch(() => ({}));
-      if (res.ok && (j.ok === true || j.success === true)) {
-        const marked = marcarEnviado(item.id, {
-          revision: j.revision || j.updated_at || updated_at,
-          via: t.url,
-        });
-        log(`PUSH ok id=${item.id} via=${t.url}`);
-        return { ok: true, enviados: 1, id: item.id, via: t.url, marked };
-      }
-      lastFail = { status: res.status, reason: j.reason || j.error || `http_${res.status}`, via: t.url };
-      log(`PUSH fail ${JSON.stringify(lastFail)}`);
-    } catch (e) {
-      lastFail = { reason: String(e && e.message), via: t.url };
-      log(`PUSH err ${JSON.stringify(lastFail)}`);
-    }
+  const marked = marcarEnviado(item.id, {
+    via: "redis_backup_gz",
+    bytes: redisPush.bytes,
+    official,
+  });
+  // Marca também outros pendentes do mesmo conteúdo (mesma hora) para não reenviar o mesmo gz.
+  for (const p of listPendentes()) {
+    if (p.id !== item.id) marcarEnviado(p.id, { via: "redis_backup_gz_dup", of: item.id });
   }
-  return { ok: false, reason: "push_failed", detail: lastFail, id: item.id };
+  log(`PUSH ok id=${item.id} via=redis_backup_gz`);
+  return {
+    ok: true,
+    enviados: 1,
+    id: item.id,
+    via: "redis_backup_gz",
+    bytes: redisPush.bytes,
+    official,
+    marked,
+  };
 }
 
 function cors(res, origin) {
