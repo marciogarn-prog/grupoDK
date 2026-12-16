@@ -228,6 +228,24 @@
   function portalCorpoPresencaEquipa(vivo) {
     const nav = typeof navigator !== "undefined" ? navigator : {};
     const ua = String(nav.userAgent || "");
+    let cpf = "";
+    let nome = "";
+    try {
+      const raw = localStorage.getItem("dk_sessao_cliente");
+      const s = raw ? JSON.parse(raw) : null;
+      cpf = String(s && s.cpf ? s.cpf : "").replace(/\D/g, "").slice(0, 11);
+      nome = String(s && s.nome ? s.nome : "").trim();
+    } catch {
+      /* ignore */
+    }
+    const versao = String(
+      (typeof window !== "undefined" && window.__DK_SISTEMA_VERSAO__) ||
+        (typeof localStorage !== "undefined" && localStorage.getItem("dk_app_versao_local")) ||
+        ""
+    ).trim();
+    const build = String(
+      (typeof localStorage !== "undefined" && localStorage.getItem("dk_app_build_local")) || ""
+    ).trim();
     return {
       vivo: Boolean(vivo),
       tela: portalTelaPresencaNome(),
@@ -235,6 +253,10 @@
       perfil: portalPerfilPresenca(),
       navegador: /Edg\//.test(ua) ? "Edge" : /Chrome\//.test(ua) ? "Chrome" : "navegador",
       sistema: portalMaquinaPresenca(),
+      cpf,
+      nome,
+      versao,
+      build,
     };
   }
 
@@ -2183,14 +2205,29 @@
       const dig = onlyDigits(String(s.cpf || "")).slice(0, 11);
       if (dig.length !== 11) return null;
       const found = findFuncionarioPortalPorCpf(dig);
-      if (found) return found;
+      if (found) {
+        /* Sessão pode ter acessos antigos — a lista oficial manda. */
+        try {
+          if (found.acessos && typeof found.acessos === "object") {
+            const sessA = s.acessos && typeof s.acessos === "object" ? s.acessos : null;
+            const same = sessA && JSON.stringify(sessA) === JSON.stringify(found.acessos);
+            if (!same) {
+              s.acessos = found.acessos;
+              localStorage.setItem("dk_sessao_cliente", JSON.stringify(s));
+            }
+          }
+        } catch {
+          /* ignore */
+        }
+        return found;
+      }
       /* Sessão válida mas lista local ainda sem o colaborador (modo rede / 1.º login). */
-      if (s.acessos && typeof s.acessos === "object") {
+      if (s.tipo === "admin" && dig.length === 11) {
         return {
           cpf: dig,
           nome: String(s.nome || "").trim(),
           role: String(s.role || "operacao").trim() === "owner" ? "owner" : "operacao",
-          acessos: s.acessos,
+          acessos: s.acessos && typeof s.acessos === "object" ? s.acessos : undefined,
           blocked: false,
         };
       }
@@ -2528,13 +2565,36 @@
     }
   }
 
+  function portalEhAndroidTabletOperacao() {
+    try {
+      if (window.DK_ANDROID_TABLET === true) return true;
+      if (String(localStorage.getItem("dk_android_tablet") || "") === "1") return true;
+      const raw = localStorage.getItem("dk_sessao_cliente");
+      if (!raw) return false;
+      const s = JSON.parse(raw);
+      /* Marca tablet na sessão (UI = Windows; gravação liberada). */
+      return Boolean(s && s.tablet === true);
+    } catch {
+      return false;
+    }
+  }
+
   function portalAndroidSomenteLeitura() {
+    /* Tablet rede interna: operação completa (grava). Celular nuvem: só leitura. */
+    if (portalEhAndroidTabletOperacao()) return false;
+    if (window.DK_MODO_LOCAL === true) return false;
     return portalLerPlataformaSessao() === "android";
+  }
+
+  /** Layout touch (hub + barra Voltar/Sair): só celular nuvem. Tablet = padrão Windows. */
+  function portalUsaLayoutAndroid() {
+    if (portalEhAndroidTabletOperacao()) return false;
+    return portalAndroidSomenteLeitura();
   }
 
   function portalAvisoAndroidSomenteLeitura() {
     const t =
-      "Versão Android: somente visualização. Nada é lançado ou cadastrado pelo celular. Para gravar, saia e entre em Windows (computador).";
+      "Versão Android: somente visualização. Nada é lançado ou cadastrado pelo celular. Para gravar, saia e entre em Windows (computador) ou use o APP Tablet na rede DK.";
     window.alert(t);
     return t;
   }
@@ -2547,15 +2607,30 @@
   }
 
   function portalAplicarPlataformaUi(plat) {
-    const android = plat === "android";
+    const tabletOp = portalEhAndroidTabletOperacao();
+    /* Tablet rede DK: mesma UI do Windows (sem hub Android). */
+    const android = plat === "android" && !tabletOp;
     document.documentElement.classList.toggle("portal-html--android", android);
+    document.documentElement.classList.toggle("portal-html--android-tablet", false);
     document.body.classList.toggle("portal-plataforma-android", android);
+    document.body.classList.toggle("portal-plataforma-android-tablet", false);
     document.body.classList.toggle("portal-plataforma-windows", !android);
+    if (!android) {
+      document.body.classList.remove("portal-android-hub", "portal-android-dentro", "portal-android-tela-modulo");
+      const nav = document.getElementById("portalAndroidNavBar");
+      if (nav) {
+        nav.hidden = true;
+        nav.classList.add("hidden");
+      }
+    }
     const banner = document.getElementById("portalAndroidSomenteLeituraBanner");
     if (banner) {
-      banner.hidden = !android;
-      banner.classList.toggle("hidden", !android);
+      const showBanner = android;
+      banner.hidden = !showBanner;
+      banner.classList.toggle("hidden", !showBanner);
     }
+    const hint = document.getElementById("portalAndroidNavHint");
+    if (hint) hint.textContent = "somente visualização";
   }
 
   function portalLimparPlataformaUi() {
@@ -2614,7 +2689,7 @@
     const nav = document.getElementById("portalAndroidNavBar");
     const tit = document.getElementById("portalAndroidNavTitulo");
     const voltar = document.getElementById("portalAndroidNavVoltar");
-    if (!portalAndroidSomenteLeitura()) {
+    if (!portalUsaLayoutAndroid()) {
       document.body.classList.remove("portal-android-hub", "portal-android-dentro", "portal-android-tela-modulo");
       if (nav) {
         nav.hidden = true;
@@ -2664,7 +2739,7 @@
   }
 
   function portalAndroidVoltar() {
-    if (!portalAndroidSomenteLeitura()) return false;
+    if (!portalUsaLayoutAndroid()) return false;
     if (portalAndroidPainelAreaVisivel() && portalAndroidTemModuloAberto()) {
       if (panelDocumentos && !panelDocumentos.classList.contains("hidden")) {
         portalVoltarEquipaLocadora();
@@ -2704,12 +2779,17 @@
   function portalEntrarDiretoNaArea(funcionario) {
     const ua = String(navigator.userAgent || "");
     const celular = /Android|iPhone|iPad|Mobile/i.test(ua);
-    const plat = celular && portalFuncionarioEhCeo(funcionario) ? "android" : "windows";
+    const tabletOp = portalEhAndroidTabletOperacao();
+    const plat = tabletOp
+      ? "android"
+      : celular && portalFuncionarioEhCeo(funcionario)
+        ? "android"
+        : "windows";
     const empresa = portalEmpresaDoFuncionario(funcionario);
     currentUnit = empresa;
     if (loginUnit) loginUnit.value = empresa;
     portalFecharLoginNoSite();
-    if (plat === "android" && !portalFuncionarioEhCeo(funcionario)) {
+    if (plat === "android" && !portalFuncionarioEhCeo(funcionario) && !tabletOp) {
       showView("unit");
       finalizarLoginEquipaPortal(funcionario, plat);
       return;
@@ -2748,10 +2828,10 @@
       if (fb) fb.textContent = "Sessão inválida. Volte ao login.";
       return;
     }
-    if (plat === "android" && !portalFuncionarioEhCeo(funcionario)) {
+    if (plat === "android" && !portalFuncionarioEhCeo(funcionario) && !portalEhAndroidTabletOperacao()) {
       if (fb) {
         fb.textContent =
-          "Pelo celular, o app da empresa é exclusivo do Administrador CEO. Colaboradores e outros administradores usam Windows (computador). Clientes entram na Área do Cliente.";
+          "Pelo celular, o app da empresa é exclusivo do Administrador CEO. Colaboradores usam Windows ou o APP Tablet na rede DK.";
       }
       return;
     }
@@ -2763,10 +2843,15 @@
   }
 
   function finalizarLoginEquipaPortal(funcionario, plataforma) {
-    const platRaw =
-      window.DK_MODO_LOCAL === true ? "windows" : plataforma || portalLerPlataformaSessao();
+    const tabletOp = portalEhAndroidTabletOperacao();
+    /* Tablet: UI idêntica ao Windows; celular nuvem continua android (só leitura). */
+    const platRaw = tabletOp
+      ? "windows"
+      : window.DK_MODO_LOCAL === true
+        ? "windows"
+        : plataforma || portalLerPlataformaSessao();
     const plat = platRaw === "android" ? "android" : "windows";
-    if (plat === "android" && !portalFuncionarioEhCeo(funcionario)) {
+    if (plat === "android" && !portalFuncionarioEhCeo(funcionario) && !tabletOp) {
       portalLimparPlataformaUi();
       try {
         localStorage.removeItem("dk_sessao_cliente");
@@ -2777,7 +2862,7 @@
       panelLogin?.classList.remove("hidden");
       if (loginFeedback) {
         loginFeedback.textContent =
-          "Pelo celular, o app da empresa é exclusivo do Administrador CEO. Use Windows (computador) ou a Área do Cliente.";
+          "Pelo celular, o app da empresa é exclusivo do Administrador CEO. Use Windows ou o APP Tablet na rede DK.";
         loginFeedback.classList.add("portal-feedback--error");
       }
       portalSyncAuthAutofillState();
@@ -2800,10 +2885,18 @@
         role: roleSessao,
         empresa: portalEmpresaDoFuncionario(funcionarioLocal),
         plataforma: plat,
+        tablet: Boolean(tabletOp),
         loginAt: Date.now(),
         acessos: acessosSessao,
       })
     );
+    if (tabletOp) {
+      try {
+        localStorage.setItem("dk_android_tablet", "1");
+      } catch {
+        /* ignore */
+      }
+    }
     funcionario = funcionarioLocal;
     try {
       sessionStorage.setItem("dk_portal_sessao_viva_v1", "1");
@@ -2814,15 +2907,17 @@
     hideAllPanels();
     panelLogado?.classList.remove("hidden");
     if (logadoTitulo) {
-      logadoTitulo.textContent = plat === "android" ? "Área da empresa · Android" : "Área da equipa";
+      logadoTitulo.textContent =
+        plat === "android" ? "Área da empresa · Android" : "Área da equipa";
     }
     if (logadoTexto) {
       const titularCeo =
         onlyDigits(String(funcionario.cpf || "")) === DK_LOCADORA_ADMIN_CPF &&
         funcionario.role === "owner";
+      const sufixoPlat = plat === "android" ? " · somente visualização" : "";
       logadoTexto.textContent = `${funcionario.nome} · ${
         titularCeo ? "Administrador CEO" : funcionario.role === "owner" ? "Administrador" : funcionario.role
-      }${plat === "android" ? " · somente visualização" : ""}`;
+      }${sufixoPlat}`;
     }
     if (logadoSubtextPreparacao) {
       logadoSubtextPreparacao.classList.toggle("hidden", currentUnit === "locadora");
@@ -3265,13 +3360,16 @@
 
   function portalAbrirLoginNoSite() {
     if (window.DK_MODO_LOCAL === true) {
+      const tablet = portalEhAndroidTabletOperacao();
+      const loginPath = tablet
+        ? "/app-android-tablet.html?dkModo=local&dkTablet=1"
+        : "/app-local.html?dkModo=local";
       try {
         window.location.replace(
-          String(window.DK_SERVIDOR_LOCAL || window.location.origin).replace(/\/$/, "") +
-            "/app-local.html?dkModo=local"
+          String(window.DK_SERVIDOR_LOCAL || window.location.origin).replace(/\/$/, "") + loginPath
         );
       } catch {
-        window.location.href = "/app-local.html?dkModo=local";
+        window.location.href = loginPath;
       }
       return;
     }
@@ -3336,6 +3434,7 @@
           hideAllPanels();
           panelLogado?.classList.remove("hidden");
           portalAplicarVisibilidadeEquipaPorPerfil();
+          portalAndroidSyncNavegacao();
         } catch {
           /* ignore */
         }
@@ -5348,7 +5447,7 @@
     btnSair?.click();
   });
   document.addEventListener("click", () => {
-    if (!portalAndroidSomenteLeitura()) return;
+    if (!portalUsaLayoutAndroid()) return;
     window.requestAnimationFrame(() => portalAndroidSyncNavegacao());
   });
 
@@ -5992,13 +6091,27 @@
     }
 
     /* 4.1 — Ativo disponível: protocol activo mantém-se, mas a placa já saiu da manutenção.
-       Ignora se a devolução já foi formalizada (senão a placa fica presa no 4.1). */
+       Aceita marca no veículo OU manutenção pendente de devolução.
+       Só limpa marca órfã quando NÃO há protocolo activo (senão o Devolver de 4.1 falhava). */
     const manut41Pendente = portalFindManutencaoAtivoDisponivel(plateKey);
-    if (
-      veiculo &&
-      portalNormDisponivelCategoria(veiculo) === "ativo-disponivel" &&
-      manut41Pendente
-    ) {
+    const cat41 =
+      veiculo && portalNormDisponivelCategoria(veiculo) === "ativo-disponivel";
+    const protocoloActivo41 = (() => {
+      try {
+        if (typeof getActivePlatesSet === "function" && getActivePlatesSet().has(plateKey)) return true;
+      } catch {
+        /* ignore */
+      }
+      try {
+        if (typeof portalChecklistPlacaTemProtocoloAtivo === "function" && portalChecklistPlacaTemProtocoloAtivo(plateKey)) {
+          return true;
+        }
+      } catch {
+        /* ignore */
+      }
+      return Boolean(manut41Pendente?.protocoloAtivoNaLiberacao);
+    })();
+    if (cat41 && (manut41Pendente || protocoloActivo41)) {
       return {
         ok: true,
         placa: plateKey,
@@ -6009,8 +6122,8 @@
         veiculo,
       };
     }
-    /* Marca stale no veículo após formalizar: limpa e segue para Locados. */
-    if (veiculo && portalNormDisponivelCategoria(veiculo) === "ativo-disponivel" && !manut41Pendente) {
+    /* Marca 4.1 sem protocolo e sem manutenção pendente = órfã; limpa e segue. */
+    if (cat41 && !manut41Pendente && !protocoloActivo41) {
       try {
         portalClearVeiculoMarcadoresDisponivel(plateKey);
         if (typeof refreshOperacaoVeiculoPlacasCache === "function") refreshOperacaoVeiculoPlacasCache();
@@ -8978,14 +9091,19 @@
       const idx = veiculos.findIndex((v) => portalNkPlate(v.placa) === plateKey);
       if (idx < 0) return;
       found = true;
-      const next = { ...veiculos[idx], updatedAt: Date.now() };
-      delete next.disponivelCategoria;
-      delete next.categoriaDisponivel;
-      delete next.estadoDisponivel;
-      delete next.planoUltimaLocacao;
-      delete next.reservaOperacaoManual;
-      delete next.placaReservaVinculo;
-      delete next.reservaNaoDisponibilizada;
+      /* NÃO usar delete: mergeCadastroVeiculoHistorico trata omissão como
+         «manter o valor antigo» e a marca 4.1/5.x voltava sozinha. "" = limpar. */
+      const next = {
+        ...veiculos[idx],
+        updatedAt: Date.now(),
+        disponivelCategoria: "",
+        categoriaDisponivel: "",
+        estadoDisponivel: "",
+        planoUltimaLocacao: "",
+        reservaOperacaoManual: "",
+        placaReservaVinculo: "",
+        reservaNaoDisponibilizada: "",
+      };
       veiculos[idx] = next;
       saveCadastro(key, veiculos, { bypassImmutabilidadeCadastro: true });
     });
@@ -9383,26 +9501,67 @@
     });
     document.getElementById("portalDevolucao41FormalizarBtn")?.addEventListener("click", () => {
       const msg = document.getElementById("portalDevolucao41Msg");
+      const btn = document.getElementById("portalDevolucao41FormalizarBtn");
       const placa = document.getElementById("portalDevolucao41PlacaInput")?.value || "";
       const r = portalFormalizarDevolucaoAtivoDisponivel(placa);
       if (!r.ok) {
         if (msg) msg.textContent = r.message || "Não foi possível formalizar a devolução.";
         return;
       }
+      if (btn) btn.disabled = true;
       if (msg) {
-        msg.textContent = r.placaReserva
-          ? `Devolução de ${r.placa} formalizada (prot. ${r.protocolo}). A abrir check-list da reserva ${r.placaReserva}…`
-          : `Devolução de ${r.placa} formalizada (prot. ${r.protocolo}).${r.reservaNaoDisponibilizada ? " Sem veículo reserva." : ""}`;
+        msg.textContent = `Devolução de ${r.placa} formalizada (prot. ${r.protocolo}). A gravar no servidor…`;
       }
-      if (inp) inp.value = "";
-      portalSyncDevolucao41UiFromPlaca("");
-      portalRefreshManutencaoDisponiveisPlacas();
-      if (r.placaReserva && r.triagemReserva?.ok) {
-        openManutencaoEmManutencaoSub("triagem", {
-          focusPlaca: r.placaReserva,
-          origemDevolucao: r.placa,
+      const afterPush = (pushOk) => {
+        if (msg) {
+          msg.textContent = r.placaReserva
+            ? `Devolução de ${r.placa} formalizada (prot. ${r.protocolo}).${pushOk ? " Gravado no servidor." : " Aviso: falha ao gravar no servidor."} A abrir check-list da reserva ${r.placaReserva}…`
+            : `Devolução de ${r.placa} formalizada (prot. ${r.protocolo}).${r.reservaNaoDisponibilizada ? " Sem veículo reserva." : ""}${pushOk ? " Gravado no servidor." : " Aviso: falha ao gravar no servidor."}`;
+        }
+        if (inp) inp.value = "";
+        portalSyncDevolucao41UiFromPlaca("");
+        portalRefreshManutencaoDisponiveisPlacas();
+        if (r.placaReserva && r.triagemReserva?.ok) {
+          openManutencaoEmManutencaoSub("triagem", {
+            focusPlaca: r.placaReserva,
+            origemDevolucao: r.placa,
+          });
+        }
+      };
+      const pushAposDevolucao41 = async () => {
+        if (typeof window.__DK_pushCadastrosRedeInterna === "function") {
+          const pr = await window.__DK_pushCadastrosRedeInterna({
+            force: true,
+            reason: "devolver_ativo_disponivel:" + r.placa,
+          });
+          if (pr && pr.ok) return true;
+        }
+        /* Fallback: em algumas sessões o sync completo não está no window.
+           Grava só veículos — essencial para a marca 4.1 não voltar no almox. */
+        const list =
+          typeof loadCadastro === "function" && typeof CAD_VEICULOS_KEY !== "undefined"
+            ? loadCadastro(CAD_VEICULOS_KEY) || []
+            : (() => {
+                try {
+                  const raw = localStorage.getItem("dk_veiculos_cadastro");
+                  const arr = raw ? JSON.parse(raw) : [];
+                  return Array.isArray(arr) ? arr : [];
+                } catch {
+                  return [];
+                }
+              })();
+        const res = await fetch(`/api/cadastro-veiculos?nocache=${Date.now()}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ data: list }),
+          cache: "no-store",
         });
-      }
+        const data = await res.json().catch(() => ({}));
+        return Boolean(res.ok && data && data.ok !== false);
+      };
+      Promise.resolve(pushAposDevolucao41())
+        .then((ok) => afterPush(Boolean(ok)))
+        .catch(() => afterPush(false));
     });
   }
 
@@ -12666,9 +12825,26 @@
       f.dataIngresso = dataIngresso;
       f.empresa = empresa;
       f.acessos = acessos;
+      f.acessosUpdatedAt = Date.now();
+      f.updatedAt = Date.now();
       if (horarioAcesso) f.horarioAcesso = horarioAcesso;
       saveFuncionariosAccess();
-      portalPushCloudSnapshotAfterPersist();
+      /* Actualiza sessão se o colaborador editado estiver logado neste PC. */
+      try {
+        const rawSess = localStorage.getItem("dk_sessao_cliente");
+        if (rawSess) {
+          const s = JSON.parse(rawSess);
+          const digS = onlyDigits(String(s?.cpf || "")).slice(0, 11);
+          if (s?.tipo === "admin" && digS === cpfNovo) {
+            s.acessos = acessos;
+            s.nome = nome;
+            localStorage.setItem("dk_sessao_cliente", JSON.stringify(s));
+          }
+        }
+      } catch {
+        /* ignore */
+      }
+      const pushP = portalPushCloudSnapshotAfterPersist();
       refreshPortalMielHomeAcesso();
       refreshPortalEstoqueAcesso();
       portalColabCpfEdicaoOriginal = cpfNovo;
@@ -12680,7 +12856,24 @@
       refreshPortalOperacaoNavPorAcessos();
       portalRenderColaboradoresLista();
       portalRenderColaboradorPermissoesDetalhe(f);
-      if (fb) fb.textContent = "Alterações guardadas.";
+      if (fb) fb.textContent = "Alterações guardadas. A sincronizar acessos com o servidor…";
+      Promise.resolve(pushP)
+        .then((r) => {
+          if (!fb) return;
+          if (r && r.ok === false) {
+            fb.textContent =
+              "Guardado neste PC, mas falhou o envio ao servidor. Verifique a rede DK e salve de novo.";
+            return;
+          }
+          fb.textContent =
+            "Alterações guardadas e enviadas ao servidor. No próximo login o colaborador já vê as permissões.";
+        })
+        .catch(() => {
+          if (fb) {
+            fb.textContent =
+              "Guardado neste PC, mas falhou o envio ao servidor. Verifique a rede DK e salve de novo.";
+          }
+        });
     };
     portalConfirmarAlteracaoAdministrador(
       {
@@ -13823,8 +14016,51 @@
         { novo, rows: portalClienteResumoConfirmRows(digits) },
         () => {
           void (async () => {
+            if (
+              window.DK_MODO_LOCAL === true &&
+              typeof window.__DK_servidorLocalEstaDown === "function" &&
+              window.__DK_servidorLocalEstaDown()
+            ) {
+              if (typeof window.__DK_avisoServidorObrigatorio === "function") {
+                window.__DK_avisoServidorObrigatorio();
+              }
+              if (msg) msg.textContent = "Sem ligação ao servidor. Nada foi guardado.";
+              return;
+            }
             const ok = known ? persistOperacaoClienteAtualizacao(digits, known) : persistOperacaoClienteNovo(digits);
             if (!ok) return;
+            if (window.DK_MODO_LOCAL === true) {
+              if (msg) msg.textContent = "A guardar no servidor…";
+              let conf = null;
+              try {
+                if (window.__DK_lastSaveServidorPromise) {
+                  conf = await window.__DK_lastSaveServidorPromise;
+                } else if (typeof window.__DK_guardarNoServidorOuReverter === "function") {
+                  conf = await window.__DK_guardarNoServidorOuReverter({ silent: false });
+                }
+              } catch {
+                conf = { ok: false };
+              }
+              if (!conf || conf.ok === false) {
+                if (msg) {
+                  msg.textContent =
+                    "Servidor não confirmou. O cadastro não ficou só neste PC — tente de novo com a rede DK.";
+                }
+                try {
+                  refreshOperacaoClienteTotalCadastrados();
+                } catch {
+                  /* ignore */
+                }
+                return;
+              }
+              if (msg) msg.textContent = "Cliente guardado no servidor.";
+              try {
+                refreshOperacaoClienteTotalCadastrados();
+              } catch {
+                /* ignore */
+              }
+              return;
+            }
             const envio = await portalAgendarEnvioClienteParaNuvem(digits);
             if (window.__DK_CLIENTES_PG === true && !portalEnvioClienteConfirmado(envio)) {
               /* Fonte oficial é o PG: se a nuvem não confirmou, o PC não fica como verdade. */
@@ -14003,7 +14239,10 @@
     });
   }
 
-  /** Cache da última refresco: placas livres (mesma regra que `getVeiculosSemProtocoloAtivo`). */
+  /**
+   * Cache da última refresco: só placas em «4 — Pronto para alugar»
+   * (não 5.1/5.2 reserva nem 5.3 operacionais).
+   */
   let portalLocacaoPlacasLivresCache = [];
 
   function hideOperacaoLocacaoPlacaDropdown() {
@@ -14066,11 +14305,11 @@
             : 0;
         msg = !nCad
           ? "Não há veículos neste navegador. Use Cadastro de veículo ou Carregar da nuvem / importar backup."
-          : `Há ${nCad} veículo(s) cadastrado(s), mas nenhum está livre (locação ativa ou manutenção). Finalize a locação aberta na placa.`;
+          : `Há ${nCad} veículo(s) cadastrado(s), mas nenhum está em «4 — Pronto para alugar». Reserva (5.1/5.2), operacionais (5.3) e locação/manutenção ativa não entram nesta lista.`;
       } else if (qPlate.length >= 3) {
-        msg = `A placa ${qPlate} não está entre as ${totalLivre} livre(s). Apague o campo e clique de novo para ver a lista.`;
+        msg = `A placa ${qPlate} não está em «4 — Pronto para alugar» (${totalLivre} disponível(is)). Apague o campo e clique de novo para ver a lista.`;
       } else {
-        msg = `${totalLivre} veículo(s) livre(s): apague o filtro e abra a lista novamente.`;
+        msg = `${totalLivre} veículo(s) em «4 — Pronto para alugar»: apague o filtro e abra a lista novamente.`;
       }
       panel.innerHTML = `<div class="portal-placa-dropdown__empty">${msg}</div>`;
     } else {
@@ -18934,6 +19173,29 @@
 
   async function portalAgendarEnvioClienteParaNuvem(cpfDigits) {
     const geracao = ++portalClienteMsgGeracao;
+    /* Rede interna: não há «nuvem» — só o almox. */
+    if (window.DK_MODO_LOCAL === true) {
+      portalMsgCliente("A guardar no servidor…", geracao);
+      let conf = null;
+      try {
+        if (window.__DK_lastSaveServidorPromise) conf = await window.__DK_lastSaveServidorPromise;
+        else if (typeof window.__DK_guardarNoServidorOuReverter === "function") {
+          conf = await window.__DK_guardarNoServidorOuReverter({ silent: true });
+        }
+      } catch (e) {
+        conf = { ok: false, reason: String(e?.message || e || "erro") };
+      }
+      if (geracao !== portalClienteMsgGeracao) return conf;
+      if (conf && conf.ok) {
+        portalMsgCliente("Cliente guardado no servidor.", geracao);
+        return { ok: true, success: true, source: "servidor_local" };
+      }
+      portalMsgCliente(
+        "Sem confirmação do servidor. Nada ficou guardado só neste PC.",
+        geracao
+      );
+      return { ok: false, success: false, reason: (conf && conf.reason) || "servidor_recusou" };
+    }
     portalMsgCliente(DK_MSG_ENVIANDO_CLIENTE, geracao);
     const dig =
       typeof onlyDigits === "function"
@@ -23098,8 +23360,8 @@
   }
 
   /**
-   * Preenche os datalists do formulário de locação (portal): mesmas regras que o painel DK —
-   * placas de `getVeiculosSemProtocoloAtivo()`, clientes de `getPortalCadastroLocacaoClienteCandidates()`.
+   * Preenche os datalists do formulário de locação (portal):
+   * só placas em «4 — Pronto para alugar» + clientes de `getPortalCadastroLocacaoClienteCandidates()`.
    * @param {{ openCpfLista?: boolean, skipCpfLista?: boolean }} opts
    */
   function refreshOperacaoLocacaoDatalists(opts = {}) {
@@ -23121,7 +23383,11 @@
           placa: String(v.placa || "").trim().toUpperCase(),
           modelo: String(v.modelo || "").trim() || "Modelo nao informado",
         }))
-        .filter((v) => v.placa);
+        .filter((v) => {
+          if (!v.placa) return false;
+          const est = portalResolverEstadoExclusivoPlaca(v.placa);
+          return est.grupo === "disponiveis" && est.sub === "prontos";
+        });
       if (window.__DK_IS_DEMO_DEPLOY__ === true && window.__DK_DEMO_CADASTRO_10_PLACAS) {
         portalLocacaoPlacasLivresCache = portalLocacaoPlacasLivresCache.filter((v) =>
           window.__DK_DEMO_CADASTRO_10_PLACAS.has(v.placa)
@@ -27293,9 +27559,14 @@
               .replace(/[^A-Z0-9]/g, "")
           : "";
     const mesmoContratoPlaca = prev && prevPlate === plate;
-    if (!plateFree && !mesmoContratoPlaca) {
+    const estPlaca = portalResolverEstadoExclusivoPlaca(plate);
+    const prontaParaAlugar =
+      estPlaca.grupo === "disponiveis" && estPlaca.sub === "prontos";
+    if (!mesmoContratoPlaca && (!plateFree || !prontaParaAlugar)) {
+      const onde = estPlaca.label ? ` Agora: ${estPlaca.label}.` : "";
       portalLocacaoFeedback(
-        "Esta placa não está disponível (já existe contrato ativo). Finalize a locação anterior ou escolha outra placa."
+        "Só podem locar placas em «Disponíveis → 4 — Pronto para alugar». Reserva (5.1/5.2) e operacionais (5.3) não entram." +
+          onde
       );
       return;
     }
@@ -30310,147 +30581,169 @@
     return map;
   }
 
+  /**
+   * Bloco e avulso partilham o mesmo caminho de gravação.
+   * No bloco não há comentário — o resto do registo é idêntico ao «Confirmar pagamento».
+   */
+  function portalLancAluguelDeltaCelulaCalendario(cpfDigits, ncNorm, iso, valorDesejado) {
+    const dig =
+      typeof onlyDigits === "function" ? onlyDigits : (s) => String(s ?? "").replace(/\D/g, "");
+    const cpf = dig(String(cpfDigits || "")).slice(0, 11);
+    const nc = normPortalNumeroContrato(ncNorm);
+    if (cpf.length !== 11 || !nc) return { ok: false, delta: 0, msg: "CPF ou protocolo inválido." };
+    const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return { ok: false, delta: 0, msg: "Data inválida." };
+    const ano = Number(m[1]);
+    const loc = collectPortalLocacoesComProtocoloByCpf(cpf).find(
+      (l) => normPortalNumeroContrato(l.numeroContrato) === nc
+    );
+    if (!loc) return { ok: false, delta: 0, msg: "Locação não encontrada." };
+    const somaPorIso = somaPagamentosCalendarioPorIso(loc, ano);
+    const desired = Math.round((Number(valorDesejado) || 0) * 100) / 100;
+    const current = Math.round((Number(somaPorIso.get(iso)) || 0) * 100) / 100;
+    const delta = Math.round((desired - current) * 100) / 100;
+    const dataStr = portalIsoParaDataBr(iso);
+    return { ok: true, delta, current, desired, dataStr, loc, cpf, nc, ano };
+  }
+
+  async function persistPortalLancAluguelCalendarioCelula(cpfDigits, ncNorm, iso, valorDesejado) {
+    if (
+      window.DK_MODO_LOCAL === true &&
+      typeof window.__DK_servidorLocalEstaDown === "function" &&
+      window.__DK_servidorLocalEstaDown()
+    ) {
+      if (typeof window.__DK_avisoServidorObrigatorio === "function") {
+        window.__DK_avisoServidorObrigatorio();
+      }
+      return { ok: false, msg: "Sem ligação ao servidor. Nada foi guardado.", servidor: false };
+    }
+    const info = portalLancAluguelDeltaCelulaCalendario(cpfDigits, ncNorm, iso, valorDesejado);
+    if (!info.ok) return { ok: false, msg: info.msg || "Não foi possível gravar." };
+    if (info.delta < -0.009) {
+      return {
+        ok: false,
+        reduzido: true,
+        current: info.current,
+        msg: "Para reduzir ou apagar um valor já registado, use o lançamento avulso (histórico).",
+      };
+    }
+    if (info.delta <= 0.009) {
+      return { ok: true, skipped: true, delta: 0, current: info.current, dataStr: info.dataStr };
+    }
+    const res = await persistPortalLancamentoAluguelPagamento(info.cpf, info.nc, info.delta, info.dataStr, {
+      valorEspecie: info.delta,
+      valorPix: 0,
+      valorCartao: 0,
+      comentarioPagamento: "",
+    });
+    if (!res || !res.ok) {
+      return {
+        ok: false,
+        msg: res?.msg || MSG_LANC_SERVIDOR_NAO_CONFIRMOU,
+        stripped: Boolean(res?.stripped),
+        duplicado: Boolean(res?.duplicado),
+      };
+    }
+    return {
+      ok: true,
+      entry: res.entry,
+      delta: info.delta,
+      dataStr: info.dataStr,
+      loc: res.loc,
+      cpfDigits: info.cpf,
+      nc: info.nc,
+      supabasePendente: res.supabasePendente === true,
+      msg: res.msg || "",
+    };
+  }
+
   async function persistPortalLancAluguelCalendarioAno(cpfDigits, ncNorm, ano, celulasMap) {
     if (portalAndroidBloquearEscrita()) return false;
     if (!getPortalSessaoAdminRole()) return false;
-    if (typeof loadCadastro !== "function" || typeof saveCadastro !== "function" || typeof CAD_LOCACOES_KEY === "undefined") {
-      return false;
+    if (
+      window.DK_MODO_LOCAL === true &&
+      typeof window.__DK_servidorLocalEstaDown === "function" &&
+      window.__DK_servidorLocalEstaDown()
+    ) {
+      if (typeof window.__DK_avisoServidorObrigatorio === "function") {
+        window.__DK_avisoServidorObrigatorio();
+      }
+      return { ok: false, added: 0, msg: "Sem ligação ao servidor. Nada foi guardado.", servidor: false };
     }
-    const locs = loadCadastro(CAD_LOCACOES_KEY);
-    const nc = normPortalNumeroContrato(ncNorm);
     const dig =
       typeof onlyDigits === "function" ? onlyDigits : (s) => String(s ?? "").replace(/\D/g, "");
-    const idx = locs.findIndex(
-      (l) => dig(String(l.cpf || "")) === cpfDigits && normPortalNumeroContrato(l.numeroContrato) === nc
-    );
-    if (idx === -1) return false;
-    const loc = locs[idx];
-    materializarPortalLancamentosAluguelMutaveisNoLoc(loc);
-    const reg = getPortalSessaoParaRegistroLancamentoAluguel();
-    if (window.__DK_IS_DEMO_DEPLOY__ !== true) {
-      const cpfOp = String(reg?.cpf || "").replace(/\D/g, "").slice(0, 11);
-      if (cpfOp.length !== 11) return false;
-    }
-    if (!Array.isArray(loc.portalLancamentosAluguel)) loc.portalLancamentosAluguel = [];
-    const somaPorIso = somaPagamentosCalendarioPorIso(loc, ano);
-    const novos = [];
-    let bloqueioDuplicado = "";
-    const now0 = Date.now();
-    let tick = 0;
+    const cpf = dig(String(cpfDigits || "")).slice(0, 11);
+    const nc = normPortalNumeroContrato(ncNorm);
+    if (cpf.length !== 11 || !nc) return { ok: false, added: 0, msg: "CPF ou protocolo inválido." };
+
+    const pendentes = [];
     if (celulasMap && typeof celulasMap.forEach === "function") {
-      celulasMap.forEach((val, iso) => {
-        if (!String(iso).startsWith(String(ano))) return;
-        const desired = Number(val) || 0;
-        const current = Number(somaPorIso.get(iso)) || 0;
-        const calendarioDelta = Math.round((desired - current) * 100) / 100;
-        if (calendarioDelta <= 0.009) return;
-        const dataStr = portalIsoParaDataBr(iso);
-        if (!dataStr) return;
-        const duplicado = textoBloqueioLancamentoDuplicado(loc, dataStr, calendarioDelta);
-        if (duplicado) {
-          bloqueioDuplicado = duplicado;
-          return;
-        }
-        const createdAt = now0 + tick * 1000;
-        tick += 1;
-        const entry = {
-          data: dataStr,
-          valor: calendarioDelta,
-          valorEspecie: calendarioDelta,
-          valorPix: 0,
-          valorCartao: 0,
-          createdAt,
-          ...portalStampRegistradoPor(reg),
-          protocoloLancamento:
-            typeof window.__DK_gerarProtocoloLancamento === "function"
-              ? window.__DK_gerarProtocoloLancamento(reg?.cpf || "", createdAt)
-              : "",
-          ficticio: portalRegistroEhTeste(loc),
-        };
-        novos.push(entry);
-      });
+      const isos = [...celulasMap.keys()].sort();
+      for (const iso of isos) {
+        if (!String(iso).startsWith(String(ano))) continue;
+        const desired = Number(celulasMap.get(iso)) || 0;
+        const info = portalLancAluguelDeltaCelulaCalendario(cpf, nc, iso, desired);
+        if (!info.ok || info.delta <= 0.009) continue;
+        pendentes.push({ iso, desired: info.desired, dataStr: info.dataStr });
+      }
     }
-    if (bloqueioDuplicado) {
-      window.alert(bloqueioDuplicado);
-      return { ok: false, duplicado: true, msg: bloqueioDuplicado, added: 0 };
-    }
-    if (!novos.length) {
+    if (!pendentes.length) {
       return { ok: true, notify: { ok: true, skipped: true, count: 0 }, added: 0 };
     }
+
     const aceites = [];
-    for (const entry of novos) {
-      const previa = {
-        ...loc,
-        portalLancamentosAluguel: [...loc.portalLancamentosAluguel, ...aceites],
-      };
-      const conf = await portalConfirmarLancamentoNoServidorAntesDeGravar(previa, entry);
-      if (!conf.ok) {
-        if (aceites.length) {
-          for (const item of aceites) {
-            loc.portalLancamentosAluguel.push(item);
-            anexarPortalPagamentoAuditoria(loc, {
-              at: item.createdAt,
-              acao: "lancado",
-              numeroContrato: nc,
-              cpfCliente: cpfDigits,
-              protocoloLancamento: item.protocoloLancamento || "",
-              dataPagamento: item.data,
-              valor: item.valor,
-              operadorCpf: String(reg?.cpf || "").replace(/\D/g, "").slice(0, 11),
-              operadorNome: String(reg?.nome || "").trim(),
-              detalhe: "Lançamento no calendário",
-            });
-          }
-          finalizarPersistPortalLancamentosLoc(locs, loc, cpfDigits, nc, {
-            adiarNuvem: true,
-            semFilaNuvem: true,
-          });
+    for (const item of pendentes) {
+      const res = await persistPortalLancAluguelCalendarioCelula(cpf, nc, item.iso, item.desired);
+      if (!res?.ok) {
+        const loc =
+          collectPortalLocacoesComProtocoloByCpf(cpf).find(
+            (l) => normPortalNumeroContrato(l.numeroContrato) === nc
+          ) || null;
+        if (aceites.length && loc) {
+          renderPortalLancPagamentosDoDia();
+          renderOperacaoLancAluguelHistorico();
+          const notify = await portalNotificarClientePagamentosLancados(
+            cpf,
+            nc,
+            loc,
+            aceites,
+            new Set(),
+            { ano }
+          );
+          return {
+            ok: false,
+            nuvem: false,
+            added: aceites.length,
+            notify,
+            msg: res?.msg || MSG_LANC_SERVIDOR_NAO_CONFIRMOU,
+          };
         }
-        return { ok: false, nuvem: false, added: aceites.length, msg: conf.msg || MSG_LANC_SERVIDOR_NAO_CONFIRMOU };
+        return {
+          ok: false,
+          nuvem: false,
+          added: aceites.length,
+          msg: res?.msg || MSG_LANC_SERVIDOR_NAO_CONFIRMOU,
+          stripped: Boolean(res?.stripped),
+        };
       }
-      aceites.push(entry);
+      if (res.entry) aceites.push(res.entry);
     }
-    for (const entry of aceites) {
-      loc.portalLancamentosAluguel.push(entry);
-      anexarPortalPagamentoAuditoria(loc, {
-        at: entry.createdAt,
-        acao: "lancado",
-        numeroContrato: nc,
-        cpfCliente: cpfDigits,
-        protocoloLancamento: entry.protocoloLancamento || "",
-        dataPagamento: entry.data,
-        valor: entry.valor,
-        operadorCpf: String(reg?.cpf || "").replace(/\D/g, "").slice(0, 11),
-        operadorNome: String(reg?.nome || "").trim(),
-        detalhe: "Lançamento no calendário",
-      });
-    }
-    const ok = finalizarPersistPortalLancamentosLoc(locs, loc, cpfDigits, nc, {
-      adiarNuvem: true,
-      semFilaNuvem: true,
-    });
-    if (!ok) return { ok: false, added: 0, msg: MSG_LANC_SERVIDOR_NAO_CONFIRMOU };
-    const gravados = aceites.filter((entry) => portalLancamentoAindaGravado(loc, entry));
-    if (!gravados.length) {
-      return { ok: false, added: 0, stripped: true, msg: MSG_LANC_SERVIDOR_NAO_CONFIRMOU };
-    }
-    const { nome, placa } = portalNomePlacaParaPagamentoDoDia(loc, cpfDigits);
-    for (const entry of gravados) {
-      registrarPortalLancPagamentoDoDia({
-        protocolo: nc,
-        nome,
-        placa,
-        valor: entry.valor,
-        dataPagamento: entry.data,
-        comentario: "",
-        silencioso: true,
-      });
-    }
+    const loc =
+      collectPortalLocacoesComProtocoloByCpf(cpf).find(
+        (l) => normPortalNumeroContrato(l.numeroContrato) === nc
+      ) || null;
     renderPortalLancPagamentosDoDia();
     renderOperacaoLancAluguelHistorico();
-    destacarLancamentoHistorico(gravados[0]?.data, gravados[0]?.protocoloLancamento);
-    const notify = await portalNotificarClientePagamentosLancados(cpfDigits, nc, loc, gravados, new Set(), { ano });
-    return { ok: true, notify, added: gravados.length };
+    if (aceites[0]) destacarLancamentoHistorico(aceites[0].data, aceites[0].protocoloLancamento);
+    const notify = await portalNotificarClientePagamentosLancados(
+      cpf,
+      nc,
+      loc,
+      aceites,
+      new Set(),
+      { ano }
+    );
+    return { ok: true, notify, added: aceites.length };
   }
 
   let portalLancAluguelProtocoloSyncCpf = "";
@@ -36019,34 +36312,100 @@
     const origSave = saveCadastro;
     const origSaveFuncionarios =
       typeof saveFuncionariosAccess === "function" ? saveFuncionariosAccess : null;
+    let dkPortalSaveServidorChain = Promise.resolve();
+    function dkPortalIsCadastroNegocioKey(key) {
+      const k = String(key || "");
+      return (
+        k === CAD_CLIENTES_KEY ||
+        k === PORTAL_CLIENTES_KEY ||
+        k === CAD_VEICULOS_KEY ||
+        k === PORTAL_VEICULOS_KEY ||
+        k === CAD_LOCACOES_KEY ||
+        k === "dk_manutencoes_cadastro" ||
+        k === "dk_manutencoes_rapidas_cadastro" ||
+        k === "dk_financeiro_ceo_despesas_v1" ||
+        k === "dk_financeiro_ceo_situacao_pag_v1" ||
+        k === "dk_financeiro_ceo_fontes_v1" ||
+        k === "dk_financeiro_ceo_cartoes_v1" ||
+        k === "dk_funcionarios_access"
+      );
+    }
     window.saveCadastro = function dkPortalSaveCadastroWrapped(key, list, opts) {
+      const modoLocal = window.DK_MODO_LOCAL === true;
+      const suppress =
+        dkPortalCadastroSyncSuppressPush || window.__DK_suppressPortalCadastroPush === true;
+      if (modoLocal && dkPortalIsCadastroNegocioKey(key) && !suppress) {
+        if (typeof window.__DK_servidorLocalEstaDown === "function" && window.__DK_servidorLocalEstaDown()) {
+          if (typeof window.__DK_avisoServidorObrigatorio === "function") {
+            window.__DK_avisoServidorObrigatorio();
+          } else {
+            window.alert("Sem ligação ao servidor. Nada foi guardado neste PC.");
+          }
+          return;
+        }
+      }
       origSave(key, list, opts);
-      if (!Array.isArray(list) || dkPortalCadastroSyncSuppressPush || window.__DK_suppressPortalCadastroPush === true) {
+      if (!Array.isArray(list) || suppress) {
         return;
       }
-      /* Rede interna: qualquer guardar de cadastro agenda upload ao servidor. */
-      if (window.DK_MODO_LOCAL === true) {
-        const k = String(key || "");
-        if (
-          k === CAD_CLIENTES_KEY ||
-          k === PORTAL_CLIENTES_KEY ||
-          k === CAD_VEICULOS_KEY ||
-          k === PORTAL_VEICULOS_KEY ||
-          k === CAD_LOCACOES_KEY
-        ) {
-          dkPortalScheduleFullCadastroSnapshotPush();
-        }
+      /* Rede interna: guardar = servidor. Push imediato; se falhar, alinha o PC ao almox. */
+      if (modoLocal && dkPortalIsCadastroNegocioKey(key)) {
+        clearTimeout(dkPortalCadastroPushTimers[DK_PORTAL_SNAPSHOT_TIMER_KEY]);
+        dkPortalSaveServidorChain = dkPortalSaveServidorChain
+          .catch(() => null)
+          .then(async () => {
+            if (typeof window.__DK_guardarNoServidorOuReverter === "function") {
+              return window.__DK_guardarNoServidorOuReverter({ silent: false });
+            }
+            const r =
+              typeof window.__DK_pushCadastrosRedeInterna === "function"
+                ? await window.__DK_pushCadastrosRedeInterna({ force: true, silent: true, manual: true })
+                : { ok: false };
+            if (!r || !r.ok) {
+              try {
+                if (typeof window.__DK_hydrateCadastrosRedeInterna === "function") {
+                  await window.__DK_hydrateCadastrosRedeInterna({ silent: true });
+                }
+              } catch {
+                /* ignore */
+              }
+              window.alert(
+                "O servidor não confirmou a gravação. Este PC foi alinhado com o almox — nada ficou só aqui."
+              );
+            }
+            return r;
+          });
+        window.__DK_lastSaveServidorPromise = dkPortalSaveServidorChain;
       }
     };
     if (origSaveFuncionarios) {
       window.saveFuncionariosAccess = function dkPortalSaveFuncionariosAccessWrapped() {
+        if (
+          window.DK_MODO_LOCAL === true &&
+          typeof window.__DK_servidorLocalEstaDown === "function" &&
+          window.__DK_servidorLocalEstaDown()
+        ) {
+          if (typeof window.__DK_avisoServidorObrigatorio === "function") {
+            window.__DK_avisoServidorObrigatorio();
+          }
+          return;
+        }
         origSaveFuncionarios();
         if (
           window.DK_MODO_LOCAL === true &&
           !dkPortalCadastroSyncSuppressPush &&
           window.__DK_suppressPortalCadastroPush !== true
         ) {
-          dkPortalScheduleFullCadastroSnapshotPush();
+          clearTimeout(dkPortalCadastroPushTimers[DK_PORTAL_SNAPSHOT_TIMER_KEY]);
+          dkPortalSaveServidorChain = dkPortalSaveServidorChain
+            .catch(() => null)
+            .then(async () => {
+              if (typeof window.__DK_guardarNoServidorOuReverter === "function") {
+                return window.__DK_guardarNoServidorOuReverter({ silent: false });
+              }
+              return null;
+            });
+          window.__DK_lastSaveServidorPromise = dkPortalSaveServidorChain;
         }
       };
     }
@@ -36384,6 +36743,9 @@
     return loc ? getPortalLancamentosAluguelDoContrato(loc) : [];
   };
   window.__DK_persistPortalLancAluguelCalendarioAno = persistPortalLancAluguelCalendarioAno;
+  window.__DK_persistPortalLancAluguelCalendarioCelula = persistPortalLancAluguelCalendarioCelula;
+  window.__DK_notificarClientePagamentoCalendario = (cpfDigits, proto, loc, entry) =>
+    portalNotificarClientePagamentosLancados(cpfDigits, proto, loc, entry ? [entry] : [], new Set());
   window.__DK_refreshOperacaoLancAluguelAposPagamento = () => {
     const { nc, cpf } = operacaoLancAluguelProtocoloAtual();
     if (!nc || cpf.length !== 11) return;

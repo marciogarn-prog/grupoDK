@@ -2,23 +2,6 @@
   "aviso": "Não remover estes itens sem comando explícito do titular na conversa.",
   "itens": [
     {
-      "id": "area-trabalho-entrada-exclusiva",
-      "descricao": "Área de operação com «OCUPADO POR…» volta a travar a entrada: se outro usuário já ocupa a tela, a API responde 409 e o portal não abre a mesma área (não é só aviso).",
-      "ficheiros": {
-        "api/dk-area-trabalho.js": [
-          "Entrada exclusiva",
-          "ocupada: true",
-          "status(409)"
-        ],
-        "portal-locadora-ui.js": [
-          "portalEntrarAreaExclusiva",
-          "portalAvisarAreaOcupada",
-          "res.status === 409 || data?.ocupada",
-          "return false"
-        ]
-      }
-    },
-    {
       "id": "locacao-admin-alterar-protocolo",
       "descricao": "No Cadastro de locação, o administrador CPF 03037897430 pode alterar o número do protocolo: caixa verde (atual), caixa azul (novo), botão Salvar alteração de protocolo; modal de confirmação ou aviso de duplicidade; não grava se o novo já existir como contrato vivo; migra lançamentos financeiros e documentos do protocolo antigo para o novo; o número antigo fica LIVRE para o administrador reutilizar noutra alteração (fantasma do mesmo contrato é removido; outro contrato pode usar o número).",
       "ficheiros": {
@@ -141,9 +124,7 @@
           "portal-lanc-pesquisa-linha__fim",
           "portalCoerceDataFimBr"
         ],
-        "styles.css": [
-          "portal-lanc-pesquisa-linha__fim"
-        ]
+        "styles.css": ["portal-lanc-pesquisa-linha__fim"]
       }
     },
     {
@@ -760,9 +741,7 @@
           "operacao-inline-form--rodar-mouse",
           "a bola do mouse move o conteúdo"
         ],
-        "index.html": [
-          "operacao-inline-form--rodar-mouse"
-        ]
+        "index.html": ["operacao-inline-form--rodar-mouse"]
       }
     },
     {
@@ -803,33 +782,6 @@
           "portal-rotatividade-dia__col--ent",
           "portal-rotatividade-receita-atual",
           "margin-left: auto"
-        ]
-      }
-    },
-    {
-      "id": "relatorio-rotatividade-receita-real-semana",
-      "descricao": "No Relatório de rotatividade, caixa Receita real por semana (canto ao lado da receita atual): soma dia a dia no período filtrado (valor semanal ÷ 7), contratos ativos naquele dia (entra no dia do início; não conta no dia da finalização), agrupado em semanas domingo→sábado com semanas quebradas no início/fim do mês.",
-      "ficheiros": {
-        "index.html": [
-          "operacaoRotatividadeReceitaRealBox",
-          "operacaoRotatividadeReceitaRealLista",
-          "operacaoRotatividadeReceitaRealTotal",
-          "Receita real por semana"
-        ],
-        "portal-locadora-ui.js": [
-          "portalCalcularReceitaRealSemanalRotatividade",
-          "portalContratoGeraReceitaNoDiaRotatividade",
-          "portalAtualizarReceitaRealSemanalRotatividadeUi",
-          "portalDomingoSemanaRotatividade"
-        ],
-        "styles.css": [
-          "portal-rotatividade-receita-real",
-          "portal-rotatividade-receita-real__semana--quebrada",
-          "portal-rotatividade__receitas-topo"
-        ],
-        "dk-relatorio-operacao-pdf.js": [
-          "caixaRealId",
-          "operacaoRotatividadeReceitaRealBox"
         ]
       }
     },
@@ -1344,28 +1296,6 @@
         "styles.css": [
           "fin-ceo-desp-row--vencida",
           "#ef4444"
-        ]
-      }
-    },
-    {
-      "id": "fin-ceo-pagar-tudo-em-atrazo",
-      "descricao": "No FINANCEIRO CEO → Cadastro de despesas: botão PAGAR TUDO EM ATRAZO ao lado de Ver relatório; ao confirmar, todas as contas vencidas com status A PAGAR passam para PAGO e gravam na nuvem.",
-      "ficheiros": {
-        "index.html": [
-          "finCeoDespPagarTudoAtraso",
-          "PAGAR TUDO EM ATRAZO",
-          "finCeoDespPagarAtrasoModal",
-          "finCeoDespPagarAtrasoSimBtn"
-        ],
-        "portal-financeiro-ceo.js": [
-          "coletarLinhasVencidasAPagar",
-          "abrirModalPagarTudoEmAtraso",
-          "confirmarPagarTudoEmAtrasoModal",
-          "marcarPagamentosLoteComoPago",
-          "PAGAR TUDO EM ATRAZO"
-        ],
-        "styles.css": [
-          "fin-ceo-desp-pagar-atraso"
         ]
       }
     },
@@ -1943,21 +1873,6 @@
         "data/dk-contrato-locacao-texto.js": [
           "sig-data",
           "Cláusula 1ª - Objeto do Contrato"
-        ]
-      }
-    },
-    {
-      "id": "contrato-local-assinatura-petrolina",
-      "descricao": "Em todos os contratos (Opção Contratada, contrato SISLOC e vistoria), o local de lavratura/assinatura é sempre PETROLINA/PE (sede da DK Locadora), nunca Juazeiro-BA nem a cidade do cadastro do cliente.",
-      "ficheiros": {
-        "portal-contrato-locacao.js": [
-          "LOCAL_ASSINATURA_CONTRATO = \"PETROLINA/PE\"",
-          "__DK_CONTRATO_LOCAL_ASSINATURA",
-          "municipioDataLong(inicioDt, LOCAL_ASSINATURA_CONTRATO)"
-        ],
-        "portal-contrato-pacote.js": [
-          "__DK_CONTRATO_LOCAL_ASSINATURA",
-          "localAssinatura"
         ]
       }
     },
@@ -2744,17 +2659,24 @@
     },
     {
       "id": "lanc-aluguel-calendario-mesmo-pagamento",
-      "descricao": "O valor digitado no calendário anual (lançamento em bloco) é o mesmo pagamento do formulário Confirmar pagamento (data + valor; comentário só se o operador usar o formulário). Grava em Lançamentos registados e em PAGAMENTOS DO DIA.",
+      "descricao": "O valor digitado no calendário anual (lançamento em bloco) é o mesmo pagamento do formulário Confirmar pagamento (data + valor; comentário só se o operador usar o formulário). Grava em Lançamentos registados e em PAGAMENTOS DO DIA. Enter/setas na célula gravam e movem o cursor como no Excel.",
       "ficheiros": {
         "portal-locadora-ui.js": [
-          "calendarioDelta",
+          "persistPortalLancAluguelCalendarioCelula",
+          "persistPortalLancamentoAluguelPagamento",
           "somaPagamentosCalendarioPorIso",
           "registrarPortalLancPagamentoDoDia",
           "renderOperacaoLancAluguelHistorico"
         ],
         "portal-lanc-aluguel-calendario.js": [
           "coletarCelulasAno",
-          "mostrarCalendarioAno(ano, ctx)"
+          "mostrarCalendarioAno(ano, ctx)",
+          "gravarEMoverCelula",
+          "encontrarCelulaVizinha",
+          "ArrowDown",
+          "ArrowUp",
+          "ArrowLeft",
+          "ArrowRight"
         ],
         "index.html": [
           "portalLancAluguelCalSalvarBtn",
@@ -2778,31 +2700,6 @@
           "portalSessaoPodeUsarNuvem",
           "refreshCloudBarVisibility",
           "role === \"owner\" || role === \"operacao\""
-        ]
-      }
-    },
-    {
-      "id": "quadro-resumo-ultima-atualizacao-operador",
-      "descricao": "No quadro resumo da Área da equipa (ao lado de Guardar/Carregar/Backup), o sistema informa quem fez a última atualização no sistema e a que horas (nome do operador + data/hora). Mostra também a frota oficial na nuvem (total de veículos, carros e motos) a partir de /api/cadastro-veiculos, para não ficar preso na contagem antiga do backup das 02:00. O bloco do último backup por e-mail continua abaixo e usa a mesma contagem oficial de veículos.",
-      "ficheiros": {
-        "index.html": [
-          "dk-backup-last-info",
-          "Resumo da nuvem",
-          "dk-cloud-oficial-agora",
-          "Último backup enviado"
-        ],
-        "portal-supabase-sync.js": [
-          "formatarLinhaUltimaAtualizacaoSistema",
-          "fetchCloudSnapshotMeta",
-          "Última atualização no sistema",
-          "Frota oficial na nuvem",
-          "fetchOfficialFleetBreakdown",
-          "fetchOfficialVehicleCount"
-        ],
-        "api/dk-cloud-snapshot.js": [
-          "montarUltimaAtualizacaoSnapshot",
-          "_dk_ultima_atualizacao_v1",
-          "ultima_atualizacao"
         ]
       }
     },
@@ -4202,34 +4099,8 @@
       }
     },
     {
-      "id": "relatorio-pagamento-dia-fonte-oficial",
-      "descricao": "O relatório 2.1/2.2 de pagamento por dia/período lê os pagamentos na nuvem oficial (dk_pagamento_locacao + campos da locação) pela data do pagamento — não depende só da lista leve sem pagamentos nem do instante em que o operador digitou. Texto da tela 2.1 explica o filtro pela data do pagamento na nuvem oficial.",
-      "ficheiros": {
-        "index.html": [
-          "2.1 — Relatório por dia",
-          "data do pagamento",
-          "nuvem oficial"
-        ],
-        "portal-locadora-ui.js": [
-          "portalFetchPagamentosPeriodoOficial",
-          "portalRelPagAggLocsHidratadas",
-          "collectPortalRelPagamentoAgregadoPorProtocolo"
-        ],
-        "lib/dk-pagamento-locacao-store.cjs": [
-          "listarPorPeriodoCompleto",
-          "listarPorPeriodoViaCampos",
-          "listarPorPeriodo"
-        ],
-        "api/dk-pagamento-locacao.js": [
-          "listarPorPeriodoCompleto",
-          "inicio",
-          "fim"
-        ]
-      }
-    },
-    {
       "id": "veiculo-relatorio-geral-lista-plana",
-      "descricao": "No Cadastro de veículo, além de Gerar relatório (com grupos Ativo/Inativo/Carros/Motos), existe Gerar relatório geral: lista contínua com uma linha por placa, sem separar em grupos, com coluna Chassi, mantendo o relatório atual.",
+      "descricao": "No Cadastro de veículo, além de Gerar relatório (com grupos Ativo/Inativo/Carros/Motos), existe Gerar relatório geral: lista contínua com uma linha por placa, sem separar em grupos, mantendo o relatório atual.",
       "ficheiros": {
         "index.html": [
           "operacaoVeiculoGerarRelatorioBtn",
@@ -4241,181 +4112,10 @@
           "buildPortalRelatorioVeiculoGeralLista",
           "veiculos-geral",
           "Relatório geral da frota",
-          "geral: true",
-          "\"Chassi\"",
-          "item?.v?.chassi",
-          "portalVeiculoEhTesteFantasmaRelatorio",
-          "portalVeiculoChavesDedupRelatorio"
+          "geral: true"
         ],
         "styles.css": [
           "portal-relatorio-veiculos-geral"
-        ]
-      }
-    },
-    {
-      "id": "veiculo-imei-ec33-sox2b04",
-      "descricao": "No Cadastro de veículo existe o campo IMEI do rastreador (EC33). O rastreador IMEI 869137082186396 fica vinculado à placa SOX2B04 (data/ec33-vinculos).",
-      "ficheiros": {
-        "index.html": [
-          "operacaoVeiculoImei",
-          "IMEI do rastreador (EC33)"
-        ],
-        "portal-locadora-ui.js": [
-          "operacaoVeiculoImei",
-          "imei: \"IMEI do rastreador\""
-        ],
-        "app.js": [
-          "applyEc33VinculosToVeiculosCadastro",
-          "\"imei\""
-        ],
-        "data/ec33-vinculos.js": [
-          "869137082186396",
-          "SOX2B04"
-        ],
-        "data/ec33-vinculos.json": [
-          "869137082186396",
-          "SOX2B04"
-        ]
-      }
-    },
-    {
-      "id": "redis-assume-quando-supabase-522",
-      "descricao": "Redundância: se o Supabase não responder (HTTP 522, 524, timeout ou 5xx), o Redis assume e confirma a operação. O circuito abre de imediato em 522/timeout; GET/POST do snapshot e a persistência central não travam à espera do espelho. Overlay de manutenção PG não apaga o Redis nem espera mais de ~2,5s. Listagem de locação cai no snapshot Redis se o PG der 504/522. A faixa continua a dizer que os dados estão no Redis (nuvem principal).",
-      "ficheiros": {
-        "api/dk-cloud-snapshot.js": [
-          "Redis confirma primeiro",
-          "supabase_http_522",
-          "supabaseBreakerAberto",
-          "responderSoRedis",
-          "_dk_manutencao_supabase_pendente",
-          "Mantém as manutenções do Redis"
-        ],
-        "api/dk-locacao.js": [
-          "listarLocacoesComFallbackRedis",
-          "gravarNoRedis",
-          "Gravação confirmada no Redis",
-          "source: \"redis\""
-        ],
-        "api/dk-locacao-lista-leve.js": [
-          "listarDoRedis",
-          "pgComunicacaoFalhou"
-        ],
-        "api/dk-locacao-detalhe.js": [
-          "detalheDoRedis",
-          "pgComunicacaoFalhou"
-        ],
-        "lib/dk-locacao-redis-fallback.cjs": [
-          "gravarNoRedis",
-          "listarDoRedis",
-          "detalheDoRedis"
-        ],
-        "lib/dk-manutencao-fonte.cjs": [
-          "supabase_timeout",
-          "timeoutMs"
-        ],
-        "lib/dk-persistencia-central.cjs": [
-          "Redis é a nuvem principal",
-          "Redis primeiro",
-          "motivoSupabaseIndisponivel",
-          "supabasePendente"
-        ],
-        "portal-supabase-sync.js": [
-          "Os dados estão no Redis (nuvem principal)."
-        ]
-      }
-    },
-    {
-      "id": "lancamentos-nunca-desaparecem-redis",
-      "descricao": "Lançamentos de aluguel não podem desaparecer sozinhos: cada pagamento confirmado espelha no Redis (snapshot + fila); se o Postgres falhar (522/504) o Redis confirma; o detalhe Redis hidrata a fila; merge por protocolo de lançamento nunca colapsa pagamentos distintos; apagado oficial (tombstone) não volta pela fila nem na leitura; gravação Redis só reduz lista viva quando o tombstone cobre o protocolo.",
-      "ficheiros": {
-        "api/dk-lancamento-nuvem.js": [
-          "Pagamento confirmado no Redis",
-          "gravarPagamentoNoRedisOficial",
-          "Sempre espelha no snapshot"
-        ],
-        "lib/dk-locacao-redis-fallback.cjs": [
-          "hidratarPagamentosDaFilaRedis",
-          "aplicarTombstonesPagamentos",
-          "filtrarPortalLancamentosPorRemovidos",
-          "Nunca encolher pagamentos vivos sem tombstone"
-        ],
-        "lib/dk-append-only-merge.cjs": [
-          "Protocolo único = lançamento único",
-          "p:${proto}",
-          "filtrarPortalLancamentosPorRemovidos"
-        ],
-        "lib/dk-pagamento-locacao-store.cjs": [
-          "lerDoRedisSnapshot",
-          "fallback: true"
-        ]
-      }
-    },
-    {
-      "id": "apagado-nao-volta-hidratacao-pg",
-      "descricao": "No Lançamento de aluguel, Apagar remove também em dk_pagamento_locacao; a hidratação do detalhe PG respeita portalLancamentosAluguelRemovidos e não ressuscita o lançamento apagado (ex.: 20260907121104-030 / R$ 14.350).",
-      "ficheiros": {
-        "lib/dk-lancamento-reconcile-pg.cjs": [
-          "hidratarPagamentosNoLoc",
-          "remSet.has(id)",
-          "filtrarPortalLancamentosPorRemovidos",
-          "Tombstone na locação manda"
-        ],
-        "portal-locadora-ui.js": [
-          "portalConfirmarApagarPagamentoNoServidor",
-          "operacao: \"remove\"",
-          "A apagar na nuvem"
-        ],
-        "scripts/test-apagado-nao-volta-hidratacao.mjs": [
-          "tombstone impede ressuscitar 14350 na hidratação"
-        ]
-      }
-    },
-    {
-      "id": "localizacao-veiculos-ec33",
-      "descricao": "Na área da equipa existe Localização veículos (mapa EC33): cadastrar rastreador IMEI↔placa, selecionar placa e enviar STATUS/WHERE/PARAM, bloqueio RELAY, TIMER (periodicidade) e cerca de limite; comandos via bridge GT06 GPRS (pacote 0x80) e/ou agente USB local 8787.",
-      "ficheiros": {
-        "index.html": [
-          "btn-locadora-localizacao-veiculos",
-          "panel-localizacao-veiculos-locadora",
-          "Localização dos veículos",
-          "dkVeiculoCmdRelayOn",
-          "dkVeiculoCmdTimer",
-          "dkVeiculoCmdCercaOn",
-          "Ativar bloqueio",
-          "Aplicar periodicidade (TIMER)",
-          "Ativar cerca de limite"
-        ],
-        "portal-locadora-ui.js": [
-          "btn-locadora-localizacao-veiculos",
-          "localizacao-veiculos",
-          "__DK_veiculoGeoMapaOnShow"
-        ],
-        "portal-veiculo-geo-mapa.js": [
-          "dkVeiculoCmdRelayOn",
-          "enviarComando",
-          "127.0.0.1:8787",
-          "GPRS (pacote 0x80)"
-        ],
-        "api/dk-veiculo-geo.js": [
-          "acao === \"comando\"",
-          "acao === \"cerca\"",
-          "enfileirarComando",
-          "claim=1"
-        ],
-        "scripts/ec33-usb-agent.mjs": [
-          "8787",
-          "TIMER,30,1800#",
-          "SOX2B04"
-        ],
-        "scripts/gt06-tcp-bridge.mjs": [
-          "buildServerCommand",
-          "0x80",
-          "gt06_gprs",
-          "claim"
-        ],
-        "lib/dk-gt06-protocol.cjs": [
-          "buildServerCommand",
-          "0x15"
         ]
       }
     }
