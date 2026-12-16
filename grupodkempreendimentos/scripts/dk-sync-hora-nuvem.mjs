@@ -5,11 +5,19 @@
  * - O servidor só pode ACRESCENTAR informações na nuvem
  * - NÃO puxa nada da nuvem para o disco do servidor automaticamente
  *
+ * Agenda oficial (titular):
+ *   :00 de cada hora → upload servidor → nuvem  (sem flags / mainUploadOnly)
+ *   :02 de cada hora → verificação de sincronismo (--verify)
+ *       Se faltar dado na nuvem: só sobe de novo (servidor → nuvem).
+ *       NUNCA transfere nuvem → servidor neste ciclo.
+ *
  * Download nuvem → servidor: SOMENTE com ordem explícita:
  *   node scripts/dk-sync-hora-nuvem.mjs --pull-nuvem
  *   ou: node scripts/dk-pull-nuvem-servidor.mjs
  *
- * Agendar: schtasks DK-Sync-Hora-Nuvem → run-sync-hora.cmd (upload only)
+ * Agendar:
+ *   DK-Sync-Hora-Upload    → run-sync-hora-upload.cmd
+ *   DK-Sync-Hora-Verificar → run-sync-hora-verificar.cmd
  */
 import fs from "fs";
 import path from "path";
@@ -20,6 +28,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, "..");
 const require = createRequire(import.meta.url);
 const { neverLoseCadastroPayload } = require("../lib/dk-append-only-merge.cjs");
+const relatorioUploadHora = require("../lib/dk-relatorio-upload-hora.cjs");
 const logFile = path.join("C:\\DK-SERVER", "sync-hora-nuvem.log");
 const dataDir = process.env.DK_LOCAL_DATA_DIR || "C:\\DK-SERVER\\data";
 const snapshotFile = path.join(dataDir, "snapshot-default.json");
@@ -444,6 +453,8 @@ async function buildAppendOnlyUpload(row) {
     base_revision: cloudRev || undefined,
     cloudHadPayload: Boolean(cloudPayload),
     cloudSource,
+    cloudPayloadForDiff: cloudPayload && typeof cloudPayload === "object" ? cloudPayload : null,
+    localPayloadForDiff: localPayload,
     cli: countArr(mergedPayload, "dk_clientes_cadastro"),
     loc: countArr(mergedPayload, "dk_locacoes_cadastro"),
     authSecrets: Array.isArray(mergedPayload.dk_funcionarios_access)
@@ -1084,6 +1095,44 @@ function wantsExplicitPull() {
   return String(process.env.DK_SYNC_PULL_NUVEM || "").trim() === "1";
 }
 
+function wantsVerifyOnly() {
+  const args = process.argv.slice(2).map((a) => String(a || "").trim().toLowerCase());
+  return (
+    args.includes("--verify") ||
+    args.includes("--verificar") ||
+    args.includes("--check-sync") ||
+    String(process.env.DK_SYNC_VERIFY || "").trim() === "1"
+  );
+}
+
+function countPagamentosPorDia(locs, diaBr) {
+  const day = String(diaBr || "").trim();
+  let n = 0;
+  let sum = 0;
+  for (const l of Array.isArray(locs) ? locs : []) {
+    for (const x of Array.isArray(l?.portalLancamentosAluguel) ? l.portalLancamentosAluguel : []) {
+      if (String(x?.data || x?.dataPagamento || "").trim() !== day) continue;
+      n += 1;
+      sum += Number(x?.valor) || 0;
+    }
+  }
+  return { n, sum: Math.round(sum * 100) / 100 };
+}
+
+function snapshotMetrics(payload) {
+  const p = payload && typeof payload === "object" ? payload : {};
+  const pags = sumPortalPagamentos(p.dk_locacoes_cadastro);
+  return {
+    cli: countArr(p, "dk_clientes_cadastro"),
+    vei: countArr(p, "dk_veiculos_cadastro"),
+    loc: countArr(p, "dk_locacoes_cadastro"),
+    pag: pags.total,
+    pagLocCom: pags.com,
+    pag0412: countPagamentosPorDia(p.dk_locacoes_cadastro, "04/12/2026"),
+    score: scoreCloudPayload(p),
+  };
+}
+
 function ensureSpoolDir() {
   try {
     fs.mkdirSync(spoolDir, { recursive: true });
@@ -1197,6 +1246,49 @@ async function flushSpoolUploads() {
   return { sent, pending };
 }
 
+function registrarRelatorioUploadHora(upload, apiOk, motivo) {
+  try {
+    const cloudPayload =
+      upload && upload.cloudPayloadForDiff && typeof upload.cloudPayloadForDiff === "object"
+        ? upload.cloudPayloadForDiff
+        : {};
+    const localPayload =
+      upload && upload.localPayloadForDiff && typeof upload.localPayloadForDiff === "object"
+        ? upload.localPayloadForDiff
+        : upload && upload.payload
+          ? upload.payload
+          : {};
+    const eventos = relatorioUploadHora.listNovidadesUpload(cloudPayload, localPayload);
+    const status = apiOk ? (eventos.length ? "ok" : "vazio") : "falhou";
+    const slot = relatorioUploadHora.recordHourUpload({
+      eventos,
+      status,
+      ok: apiOk === true,
+      motivo: motivo || "",
+    });
+    log(
+      "relatorio-hora: " +
+        (slot && slot.hour != null ? slot.hour + ":00" : "?") +
+        " status=" +
+        status +
+        " eventos=" +
+        eventos.length
+    );
+    if (eventos.length) {
+      for (const ev of eventos.slice(0, 40)) {
+        const linha =
+          ev && typeof ev === "object"
+            ? String(ev.texto || "")
+            : String(ev || "");
+        log("  · " + linha);
+      }
+      if (eventos.length > 40) log("  · … +" + (eventos.length - 40) + " evento(s)");
+    }
+  } catch (e) {
+    log("AVISO relatorio-hora: " + (e && e.message ? e.message : e));
+  }
+}
+
 async function pushLocalToCloud(saved) {
   let redisOk = false;
   let apiOk = false;
@@ -1220,6 +1312,7 @@ async function pushLocalToCloud(saved) {
    * Envio em lotes append-only; a API oficial funde com neverLoseCadastroPayload.
    * Nunca mode=replace. Nunca SET Redis com blob que substitua a nuvem sem merge.
    */
+  let failReason = "";
   if (token) {
     try {
       const u = await pushChunkedAppendOnly(saved, upload.base_revision);
@@ -1231,10 +1324,13 @@ async function pushLocalToCloud(saved) {
           (u.ok ? " OK" : " PARCIAL/FALHA")
       );
       apiOk = Boolean(u && u.ok);
+      if (!apiOk) failReason = "falha_lotes_" + (u.failChunks || 0);
     } catch (e) {
-      log("api POST erro: " + (e && e.message ? e.message : e));
+      failReason = e && e.message ? String(e.message) : "api_post_erro";
+      log("api POST erro: " + failReason);
     }
   } else {
+    failReason = "token_missing";
     log("AVISO: sem DK_PORTAL_SYNC_TOKEN — upload API pulado");
   }
 
@@ -1246,6 +1342,8 @@ async function pushLocalToCloud(saved) {
   } else if (!kvUrl || !kvToken) {
     log("AVISO: sem KV_REST_API_*");
   }
+
+  registrarRelatorioUploadHora(upload, apiOk, failReason);
   return { redisOk, apiOk, upload };
 }
 
@@ -1262,6 +1360,16 @@ async function mainUploadOnly() {
   const local = readLocal();
   if (!local || !local.payload || typeof local.payload !== "object") {
     log("ABORT: snapshot local vazio — nada para enviar. Sem pull automático.");
+    try {
+      relatorioUploadHora.recordHourUpload({
+        eventos: [],
+        status: "vazio",
+        ok: false,
+        motivo: "snapshot_local_vazio",
+      });
+    } catch {
+      /* ignore */
+    }
     log("FIM sync horário UPLOAD-ONLY");
     return;
   }
@@ -1295,6 +1403,16 @@ async function mainUploadOnly() {
   if (!netOk) {
     writeSpoolUpload(saved, "sem_internet");
     log("sem internet — snapshot na fila; APP/servidor continuam offline sem nuvem");
+    try {
+      relatorioUploadHora.recordHourUpload({
+        eventos: [],
+        status: "falhou",
+        ok: false,
+        motivo: "sem_internet",
+      });
+    } catch {
+      /* ignore */
+    }
     log("FIM sync horário UPLOAD-ONLY");
     return;
   }
@@ -1310,6 +1428,26 @@ async function mainUploadOnly() {
     log("upload falhou — ficheiro na fila para nova tentativa na próxima hora");
   } else {
     log("upload horário OK (append-only)");
+    try {
+      let cloudAfter = null;
+      if (kvUrl && kvToken) {
+        const p = await pullFromUpstash();
+        if (p.ok) cloudAfter = p.row;
+      }
+      if (!cloudAfter && token) {
+        const p = await pullFromOfficialApi();
+        if (p.ok) cloudAfter = p.row;
+      }
+      if (cloudAfter && cloudAfter.payload) {
+        const syncMark = relatorioUploadHora.marcarProtocolosSincronizadosNaNuvem(cloudAfter.payload);
+        log(
+          "protocolos-envio pós-upload: sincronizados=" +
+            (syncMark && syncMark.marcados != null ? syncMark.marcados : 0)
+        );
+      }
+    } catch (e) {
+      log("AVISO protocolos-envio pós-upload: " + (e && e.message ? e.message : e));
+    }
   }
   log("FIM sync horário UPLOAD-ONLY");
 }
@@ -1488,9 +1626,149 @@ async function mainPullNuvemExplicit() {
   log("FIM PULL explícito nuvem → servidor");
 }
 
+/**
+ * :02 de cada hora — só lê nuvem para comparar; NUNCA grava nuvem→disco local.
+ * Se o servidor estiver à frente (ex.: pagamentos a mais), faz upload servidor→nuvem.
+ */
+async function mainVerifySync() {
+  log("INICIO verificação sincronismo :02 (leitura nuvem; escrita só servidor→nuvem se faltar)");
+  const local = readLocal();
+  if (!local || !local.payload || typeof local.payload !== "object") {
+    log("ABORT verify: snapshot local vazio");
+    log("FIM verificação sincronismo");
+    return;
+  }
+  const mLocal = snapshotMetrics(local.payload);
+  log(
+    "servidor cli=" +
+      mLocal.cli +
+      " vei=" +
+      mLocal.vei +
+      " loc=" +
+      mLocal.loc +
+      " pag=" +
+      mLocal.pag +
+      " pag04/12=" +
+      mLocal.pag0412.n +
+      " soma04/12=" +
+      mLocal.pag0412.sum +
+      " rev=" +
+      (local.updated_at || "-")
+  );
+
+  let cloud = null;
+  if (kvUrl && kvToken) {
+    try {
+      const p = await pullFromUpstash();
+      log("nuvem Redis: " + (p.ok ? "ok rev=" + (p.row && p.row.updated_at) : p.reason));
+      if (p.ok) cloud = p.row;
+    } catch (e) {
+      log("nuvem Redis erro: " + (e && e.message ? e.message : e));
+    }
+  } else {
+    log("AVISO verify: sem KV_REST_API_*");
+  }
+  if (!cloud && token) {
+    try {
+      const p = await pullFromOfficialApi();
+      log("nuvem API: " + (p.ok ? "ok rev=" + (p.row && p.row.updated_at) : p.reason));
+      if (p.ok) cloud = p.row;
+    } catch (e) {
+      log("nuvem API erro: " + (e && e.message ? e.message : e));
+    }
+  }
+
+  if (!cloud || !cloud.payload) {
+    log("nuvem indisponível na verificação — a tentar upload servidor→nuvem");
+    await mainUploadOnly();
+    log("FIM verificação sincronismo");
+    return;
+  }
+
+  const mCloud = snapshotMetrics(cloud.payload);
+  log(
+    "nuvem cli=" +
+      mCloud.cli +
+      " vei=" +
+      mCloud.vei +
+      " loc=" +
+      mCloud.loc +
+      " pag=" +
+      mCloud.pag +
+      " pag04/12=" +
+      mCloud.pag0412.n +
+      " soma04/12=" +
+      mCloud.pag0412.sum +
+      " rev=" +
+      (cloud.updated_at || "-")
+  );
+
+  const atrasado =
+    mLocal.pag > mCloud.pag ||
+    mLocal.pag0412.n > mCloud.pag0412.n ||
+    mLocal.loc > mCloud.loc ||
+    mLocal.cli > mCloud.cli ||
+    mLocal.vei > mCloud.vei;
+
+  try {
+    const syncMark = relatorioUploadHora.marcarProtocolosSincronizadosNaNuvem(cloud.payload);
+    log(
+      "protocolos-envio: sincronizados nesta verificação=" +
+        (syncMark && syncMark.marcados != null ? syncMark.marcados : 0)
+    );
+  } catch (e) {
+    log("AVISO protocolos-envio: " + (e && e.message ? e.message : e));
+  }
+
+  if (!atrasado) {
+    log("SINCRONO OK — nuvem cobre (ou iguala) o servidor nestes totais; sem transferência");
+    log("FIM verificação sincronismo");
+    return;
+  }
+
+  log(
+    "DESSINCRONO: servidor à frente (pag local " +
+      mLocal.pag +
+      " vs nuvem " +
+      mCloud.pag +
+      "; pag04/12 " +
+      mLocal.pag0412.n +
+      " vs " +
+      mCloud.pag0412.n +
+      ") — upload servidor→nuvem (sem pull)"
+  );
+  await mainUploadOnly();
+  /* Re-lê nuvem e marca protocolos que já chegaram. */
+  try {
+    let cloud2 = null;
+    if (kvUrl && kvToken) {
+      const p = await pullFromUpstash();
+      if (p.ok) cloud2 = p.row;
+    }
+    if (!cloud2 && token) {
+      const p = await pullFromOfficialApi();
+      if (p.ok) cloud2 = p.row;
+    }
+    if (cloud2 && cloud2.payload) {
+      const syncMark2 = relatorioUploadHora.marcarProtocolosSincronizadosNaNuvem(cloud2.payload);
+      log(
+        "protocolos-envio pós-upload: sincronizados=" +
+          (syncMark2 && syncMark2.marcados != null ? syncMark2.marcados : 0)
+      );
+    }
+  } catch (e) {
+    log("AVISO protocolos-envio pós-upload: " + (e && e.message ? e.message : e));
+  }
+  log("FIM verificação sincronismo");
+}
+
 async function main() {
   if (wantsExplicitPull()) {
     await mainPullNuvemExplicit();
+    return;
+  }
+  if (wantsVerifyOnly()) {
+    await mainVerifySync();
     return;
   }
   await mainUploadOnly();
