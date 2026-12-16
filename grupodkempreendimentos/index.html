@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
@@ -36,15 +36,16 @@
   <meta name="apple-mobile-web-app-title" content="Grupo DK">
   <meta name="dk-client-protocol" content="20260913">
   <link rel="apple-touch-icon" id="dk-apple-touch-icon" href="/icons/icon-grupodk-192.png">
-  <link rel="stylesheet" href="styles.css?v=20261213rotat-meta2">
+  <link rel="stylesheet" href="styles.css?v=20261215upload-hora1">
   <link rel="stylesheet" href="portal-miel.css?v=20260820check-n2">
   <link rel="icon" id="dk-icon" href="data:," type="image/x-icon">
-  <script src="dk-versao-local.js?v=20261210local26"></script>
-  <script src="dk-modo-local.js?v=20261212local22"></script>
+  <script src="dk-versao-local.js?v=20261216excel1"></script>
+  <script src="dk-modo-local.js?v=20261214tablet-ui2"></script>
+  <script src="dk-servidor-obrigatorio.js?v=20261216srv1"></script>
   <script src="dk-app-scope.js?v=20261023mobhero"></script>
   <script src="dk-deploy-channel.js?v=20260829sem-demo"></script>
   <script src="dk-oficial-cadastro-guard.js?v=20261209local18"></script>
-  <script src="dk-pwa-update.js?v=20261007salvar"></script>
+  <script src="dk-pwa-update.js?v=20261215atualizar1"></script>
 </head>
 <body>
   <div id="dk-pwa-update-bar" class="dk-pwa-update-bar hidden" role="status" aria-live="polite">
@@ -967,6 +968,22 @@
               <button type="button" class="btn-primary btn-secondary-outline" id="btn-dk-cloud-pull">Carregar da nuvem</button>
               <button type="button" class="btn-primary btn-secondary-outline" id="btn-dk-backup-email">Gerar backup</button>
               <button type="button" class="btn-primary btn-secondary-outline" id="btn-dk-backup-import">Importar backup</button>
+            </div>
+            <div class="dk-relatorio-upload-hora" data-equipa-nuvem="1" aria-label="Relatório de uploads horários para a nuvem">
+              <div class="dk-relatorio-upload-hora__datas">
+                <label class="dk-relatorio-upload-hora__campo">
+                  <span>De</span>
+                  <input type="date" id="dk-upload-hora-de" class="dk-relatorio-upload-hora__input" required>
+                </label>
+                <label class="dk-relatorio-upload-hora__campo">
+                  <span>Até</span>
+                  <input type="date" id="dk-upload-hora-ate" class="dk-relatorio-upload-hora__input" required>
+                </label>
+              </div>
+              <button type="button" class="btn-primary dk-relatorio-upload-hora__btn" id="btn-dk-relatorio-upload-hora-pdf">
+                Gerar relatório em PDF
+              </button>
+              <p id="dk-relatorio-upload-hora-msg" class="dk-relatorio-upload-hora__msg subtext" role="status"></p>
             </div>
             <aside id="dk-backup-last-info" class="dk-backup-last-info" aria-live="polite">
               <p id="dk-backup-last-info-title" class="dk-backup-last-info__title">Último backup enviado</p>
@@ -6554,8 +6571,8 @@
   <script src="data/dk-banco-cadastro-vazio.js?v=20260607instalacao-limpa"></script>
   <script type="module" src="supabase-init.js?v=5"></script>
   <script src="dk-lancamento-protocolo.js?v=20261021sync-pag" defer></script>
-  <script src="dk-portal-api-auth.js?v=20261209local8"></script>
-  <script src="app.js?v=20261210local26" defer></script>
+  <script src="dk-portal-api-auth.js?v=20261215versao1"></script>
+  <script src="app.js?v=20261214acessos" defer></script>
   <script src="cliente-notificacoes.js?v=20260904avisos-fix" defer></script>
   <script src="portal-cliente-geo-mapa.js?v=20261007area" defer></script>
   <script src="portal-cliente-codigo-admin.js?v=20260904hierarquia" defer></script>
@@ -6570,7 +6587,7 @@
   <script src="dk-bg-read.js?v=20261028bg2" defer></script>
   <script src="portal-pagamento-store.js?v=20261103fase7" defer></script>
   <script src="dk-aluguel-ciclo-v2.js?v=20261111mtdesc0" defer></script>
-  <script src="portal-locadora-ui.js?v=20261213rotat-meta2" defer></script>
+  <script src="portal-locadora-ui.js?v=20261216excel1" defer></script>
   <script src="portal-manutencao-cliente.js?v=20261112manutdia1" defer></script>
   <script src="portal-lancamento-multa.js?v=20261112multadia1" defer></script>
   <script src="portal-dk-sync.js?v=20261104rtA1" defer></script>
@@ -6607,7 +6624,7 @@
   <script src="portal-miel-workbook.js?v=20260820check-n2" defer></script>
   <script src="portal-miel-ui.js?v=20260820check-n2" defer></script>
   <script src="portal-locacao-documentos.js?v=20260826relacao-cols" defer></script>
-  <script src="portal-lanc-aluguel-calendario.js?v=20261006sempc" defer></script>
+  <script src="portal-lanc-aluguel-calendario.js?v=20261216excel1" defer></script>
   <script src="portal-documentos.js?v=20260820req-modelo" defer></script>
   <script src="data/dk-contrato-locacao-texto.js?v=20260901requerimento-padrao" defer></script>
   <script src="data/dk-contrato-pacote-textos.js?v=20261007rigor" defer></script>
@@ -6626,7 +6643,7 @@
   <script src="portal-comprovantes-cliente.js?v=20260907plat-and" defer></script>
   <script src="portal-pacotes.js?v=20261110vm10" defer></script>
   <script src="portal-maquina-virtual.js?v=20261209local8" defer></script>
-  <script src="portal-supabase-sync.js?v=20261210local26" defer></script>
+  <script src="portal-supabase-sync.js?v=20261216srv1" defer></script>
   <script src="portal-locacao-pg.js?v=20261212local1" defer></script>
   <script src="dk-offline-operacao.js?v=20261209local4" defer></script>
 </body>

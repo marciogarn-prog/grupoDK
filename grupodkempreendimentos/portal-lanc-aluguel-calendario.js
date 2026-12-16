@@ -126,6 +126,153 @@
     return html;
   }
 
+  function listarInputsCalendario(root) {
+    return Array.from(root.querySelectorAll(".portal-lanc-cal-val"));
+  }
+
+  function dowFromIso(iso) {
+    const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return -1;
+    return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getDay();
+  }
+
+  function encontrarCelulaVizinha(root, inp, dir) {
+    const all = listarInputsCalendario(root);
+    const idx = all.indexOf(inp);
+    if (idx < 0) return null;
+    if (dir === "left") return all[idx - 1] || null;
+    if (dir === "right") return all[idx + 1] || null;
+    const iso = inp.getAttribute("data-iso") || "";
+    const dow = dowFromIso(iso);
+    if (dow < 0) return null;
+    const mesmaCol = all.filter((el) => dowFromIso(el.getAttribute("data-iso")) === dow);
+    const colIdx = mesmaCol.indexOf(inp);
+    if (colIdx < 0) return null;
+    if (dir === "up" || dir === "enter-up") return mesmaCol[colIdx - 1] || null;
+    if (dir === "down" || dir === "enter") return mesmaCol[colIdx + 1] || null;
+    return null;
+  }
+
+  function focarCelula(el) {
+    if (!el) return;
+    try {
+      el.focus();
+      el.select();
+    } catch {
+      try {
+        el.focus();
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  function formatarCelula(inp) {
+    const v = parseVal(inp.value);
+    inp.value = v > 0 ? fmtVal(v) : "";
+    const tr = inp.closest(".portal-lanc-cal-week");
+    if (tr) semanaTotalLinha(tr);
+    return v;
+  }
+
+  let gravandoCelula = false;
+
+  async function gravarCelulaCalendario(inp, opts) {
+    const silent = Boolean(opts && opts.silent);
+    const ctx = readLancAluguelCalCtx();
+    const msg = document.getElementById("portalLancAluguelCalMsg");
+    if (!ctx?.cpfDigits || !ctx?.proto) {
+      if (!silent && msg) msg.textContent = "Confirme CPF e protocolo antes de gravar.";
+      return { ok: false };
+    }
+    const iso = inp.getAttribute("data-iso");
+    if (!iso) return { ok: false };
+    const desired = formatarCelula(inp);
+    const fn = window.__DK_persistPortalLancAluguelCalendarioCelula;
+    if (typeof fn !== "function") {
+      if (!silent && msg) msg.textContent = "Função de gravação indisponível.";
+      return { ok: false };
+    }
+    if (
+      window.DK_MODO_LOCAL === true &&
+      typeof window.__DK_servidorLocalEstaDown === "function" &&
+      window.__DK_servidorLocalEstaDown()
+    ) {
+      if (typeof window.__DK_avisoServidorObrigatorio === "function") {
+        window.__DK_avisoServidorObrigatorio();
+      } else if (!silent && msg) {
+        msg.textContent = "Sem ligação ao servidor. Nada foi guardado.";
+      }
+      return { ok: false, servidor: false };
+    }
+    const res = await fn(ctx.cpfDigits, ctx.proto, iso, desired);
+    if (res?.reduzido) {
+      const cur = Number(res.current) || 0;
+      inp.value = cur > 0 ? fmtVal(cur) : "";
+      const tr = inp.closest(".portal-lanc-cal-week");
+      if (tr) semanaTotalLinha(tr);
+      if (!silent && msg) msg.textContent = res.msg || "Não é possível reduzir o valor nesta célula.";
+      return res;
+    }
+    if (!res?.ok) {
+      if (!silent && msg) {
+        msg.textContent = res?.msg || "Não foi possível gravar no servidor.";
+      }
+      return res || { ok: false };
+    }
+    if (res.skipped) {
+      if (!silent && msg) msg.textContent = "";
+      return res;
+    }
+    if (typeof window.__DK_refreshOperacaoLancAluguelAposPagamento === "function") {
+      window.__DK_refreshOperacaoLancAluguelAposPagamento();
+    }
+    let notify = null;
+    if (res.entry && typeof window.__DK_notificarClientePagamentoCalendario === "function") {
+      try {
+        notify = await window.__DK_notificarClientePagamentoCalendario(
+          ctx.cpfDigits,
+          ctx.proto,
+          res.loc,
+          res.entry
+        );
+      } catch {
+        notify = { ok: false };
+      }
+    }
+    if (!silent && msg) {
+      if (res.supabasePendente && res.msg) {
+        msg.textContent = res.msg;
+      } else if (notify && notify.ok === false) {
+        msg.textContent =
+          notify.msg ||
+          `Pagamento de ${brFromIso(iso)} guardado, mas o aviso ao cliente não foi confirmado.`;
+      } else {
+        msg.textContent = `Pagamento de ${brFromIso(iso)} guardado (${fmtVal(desired)}).`;
+      }
+    }
+    return res;
+  }
+
+  async function gravarEMoverCelula(inp, dir) {
+    if (gravandoCelula || !inp) return;
+    gravandoCelula = true;
+    try {
+      const root = inp.closest(".portal-lanc-cal-ano") || document.getElementById("portalLancAluguelCalCorpo");
+      const res = await gravarCelulaCalendario(inp, { silent: false });
+      if (res && res.ok === false && res.servidor === false) return;
+      if (res && res.ok === false && res.reduzido) {
+        /* valor reposto; ainda permite navegar */
+      } else if (res && res.ok === false && !res.skipped) {
+        return;
+      }
+      const next = root ? encontrarCelulaVizinha(root, inp, dir) : null;
+      if (next) focarCelula(next);
+    } finally {
+      gravandoCelula = false;
+    }
+  }
+
   function bindCalendarioInputs(root) {
     root.querySelectorAll(".portal-lanc-cal-val").forEach((inp) => {
       inp.addEventListener("input", () => {
@@ -137,6 +284,19 @@
         inp.value = v > 0 ? fmtVal(v) : "";
         const tr = inp.closest(".portal-lanc-cal-week");
         if (tr) semanaTotalLinha(tr);
+      });
+      inp.addEventListener("keydown", (e) => {
+        const key = String(e.key || "");
+        let dir = "";
+        if (key === "Enter") dir = e.shiftKey ? "enter-up" : "enter";
+        else if (key === "ArrowDown") dir = "down";
+        else if (key === "ArrowUp") dir = "up";
+        else if (key === "ArrowLeft") dir = "left";
+        else if (key === "ArrowRight") dir = "right";
+        if (!dir) return;
+        e.preventDefault();
+        e.stopPropagation();
+        void gravarEMoverCelula(inp, dir);
       });
     });
     root.querySelectorAll(".portal-lanc-cal-mes").forEach((mesEl) => atualizarTotaisMes(mesEl));

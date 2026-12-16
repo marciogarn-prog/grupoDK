@@ -2659,17 +2659,24 @@
     },
     {
       "id": "lanc-aluguel-calendario-mesmo-pagamento",
-      "descricao": "O valor digitado no calendário anual (lançamento em bloco) é o mesmo pagamento do formulário Confirmar pagamento (data + valor; comentário só se o operador usar o formulário). Grava em Lançamentos registados e em PAGAMENTOS DO DIA.",
+      "descricao": "O valor digitado no calendário anual (lançamento em bloco) é o mesmo pagamento do formulário Confirmar pagamento (data + valor; comentário só se o operador usar o formulário). Grava em Lançamentos registados e em PAGAMENTOS DO DIA. Enter/setas na célula gravam e movem o cursor como no Excel.",
       "ficheiros": {
         "portal-locadora-ui.js": [
-          "calendarioDelta",
+          "persistPortalLancAluguelCalendarioCelula",
+          "persistPortalLancamentoAluguelPagamento",
           "somaPagamentosCalendarioPorIso",
           "registrarPortalLancPagamentoDoDia",
           "renderOperacaoLancAluguelHistorico"
         ],
         "portal-lanc-aluguel-calendario.js": [
           "coletarCelulasAno",
-          "mostrarCalendarioAno(ano, ctx)"
+          "mostrarCalendarioAno(ano, ctx)",
+          "gravarEMoverCelula",
+          "encontrarCelulaVizinha",
+          "ArrowDown",
+          "ArrowUp",
+          "ArrowLeft",
+          "ArrowRight"
         ],
         "index.html": [
           "portalLancAluguelCalSalvarBtn",

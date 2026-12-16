@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0a0a0a">
-  <title>SISTEMA DK VERSAO 2.7</title>
+  <title>SISTEMA DK VERSAO 2.9.6</title>
   <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate">
   <link rel="icon" href="data:,">
   <script>
-    window.__DK_SISTEMA_VERSAO__ = "2.7";
-    window.__DK_SISTEMA_NOME__ = "SISTEMA DK VERSAO 2.7";
+    window.__DK_SISTEMA_VERSAO__ = "2.9.6";
+    window.__DK_SISTEMA_NOME__ = "SISTEMA DK VERSAO 2.9.6";
     window.DK_MODO_LOCAL = true;
     window.DK_SERVIDOR_LOCAL = "http://192.168.1.107:3000";
     try {
@@ -18,7 +18,8 @@
       document.title = window.__DK_SISTEMA_NOME__;
     } catch (e) {}
   </script>
-  <script src="dk-versao-local.js?v=20261210local26"></script>
+  <script src="dk-versao-local.js?v=20261216excel1"></script>
+  <script src="dk-servidor-obrigatorio.js?v=20261216srv1"></script>
   <style>
     html, body {
       margin: 0;
@@ -145,7 +146,7 @@
 </head>
 <body>
   <form class="box" id="formLogin" autocomplete="on">
-    <h1 id="dkLoginTitulo">SISTEMA DK VERSAO 2.7</h1>
+    <h1 id="dkLoginTitulo">SISTEMA DK VERSAO 2.9.6</h1>
     <p class="sub">Rede interna · sem internet</p>
     <label>
       CPF
@@ -159,7 +160,7 @@
       </span>
     </label>
     <button type="submit" id="btn">Entrar</button>
-    <div id="dkVersaoBox" role="status">SISTEMA DK VERSAO 2.7</div>
+    <div id="dkVersaoBox" role="status">SISTEMA DK VERSAO 2.9.6</div>
     <p id="msg" role="status"></p>
   </form>
   <script>
@@ -400,12 +401,119 @@
             return;
           }
 
+          /* OBRIGATÓRIO em todo login: sincronizar programação/versão com o almox. */
+          setMsg("A sincronizar versão com o servidor…");
+          var upd = null;
+          try {
+            var syncEndpoints = [
+              "/__dk/atualizar-app?nocache=" + Date.now(),
+              "/api/dk-local-atualizar-app?nocache=" + Date.now(),
+            ];
+            for (var si = 0; si < syncEndpoints.length; si++) {
+              try {
+                var sr = await fetch(syncEndpoints[si], {
+                  method: "GET",
+                  cache: "no-store",
+                  headers: { Accept: "application/json" },
+                });
+                var sj = await sr.json().catch(function () { return null; });
+                if (sr.ok && sj && sj.ok) {
+                  upd = sj;
+                  break;
+                }
+              } catch (eOne) {}
+            }
+          } catch (eSyncApp) {}
+
+          /* Sempre confirma a versão oficial no almox (não no disco velho do PC). */
+          try {
+            var vr = await fetch("http://192.168.1.107:3000/dk-versao.json?nocache=" + Date.now(), {
+              cache: "no-store",
+              headers: { Accept: "application/json" },
+            });
+            var vj = await vr.json().catch(function () { return null; });
+            if (vr.ok && vj && vj.versao) {
+              upd = upd || {};
+              upd.versao = String(vj.versao);
+              upd.nome = String(vj.nome || ("SISTEMA DK VERSAO " + vj.versao));
+            }
+          } catch (eVer) {}
+
+          if (!upd || !upd.build) {
+            try {
+              var ur = await fetch("http://192.168.1.107:3000/dk-client-force-update.json?nocache=" + Date.now(), {
+                cache: "no-store",
+                headers: { Accept: "application/json" },
+              });
+              var fj = await ur.json().catch(function () { return null; });
+              if (fj && fj.build) {
+                upd = upd || {};
+                upd.build = String(fj.build);
+                if (!upd.versao) upd.versao = String(fj.versao || "");
+                if (!upd.nome) upd.nome = String(fj.nome || "");
+              }
+            } catch (eForce) {}
+          }
+
+          if (data.appUpdate && data.appUpdate.build) {
+            upd = upd || {};
+            if (!upd.build) upd.build = String(data.appUpdate.build);
+            if (!upd.versao && data.appUpdate.versao) upd.versao = String(data.appUpdate.versao);
+            if (!upd.nome && data.appUpdate.nome) upd.nome = String(data.appUpdate.nome);
+          }
+
+          if (upd && upd.build) {
+            try {
+              localStorage.setItem("dk_app_build_local", String(upd.build));
+              localStorage.setItem("dk_app_versao_local", String(upd.versao || ""));
+            } catch (eLs) {}
+          }
+          if (upd && upd.nome) {
+            try {
+              window.__DK_SISTEMA_NOME__ = String(upd.nome);
+              window.__DK_SISTEMA_VERSAO__ = String(upd.versao || "");
+              document.title = String(upd.nome);
+              mostrar(String(upd.nome), true);
+            } catch (eNome) {}
+          }
+
+          var verTxt = (upd && upd.versao) ? String(upd.versao) : "?";
+          /* Reporta ao almox: IP + máquina + versão (inventário da rede). */
+          try {
+            var sess = {};
+            try { sess = JSON.parse(localStorage.getItem("dk_sessao_cliente") || "{}") || {}; } catch (eS) { sess = {}; }
+            await fetch("/api/dk-equipa-presenca", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Accept: "application/json",
+                Authorization: "Bearer " + String(data.token),
+                "X-DK-App-Version": verTxt,
+                "X-DK-App-Build": String((upd && upd.build) || ""),
+              },
+              body: JSON.stringify({
+                vivo: true,
+                cpf: onlyDigits(sess.cpf || cpf).slice(0, 11),
+                nome: String(sess.nome || "").trim(),
+                perfil: String(sess.role || "").trim(),
+                maquina: String(navigator.platform || "windows"),
+                navegador: /Edg\//.test(navigator.userAgent || "") ? "Edge" : "Chrome",
+                tela: "login",
+                versao: verTxt,
+                build: String((upd && upd.build) || ""),
+              }),
+              cache: "no-store",
+            }).catch(function () { return null; });
+          } catch (eRep) {}
+
           setMsg(
-            "Banco pronto · " + nCli + " clientes · " + nVei + " veículos · " + nLoc + " locações. A abrir…",
+            "Versão " + verTxt + " · banco pronto · " + nCli + " clientes · " + nVei + " veículos · " + nLoc + " locações. A abrir…",
             true
           );
-          /* Mantém dkModo=local para o index nunca cair no fluxo de nuvem. */
-          location.replace("/index.html?dkModo=local&dkBoot=1#locadora/empresa");
+          /* nocache força HTML/JS novos já sincronizados neste login. */
+          location.replace(
+            "/index.html?dkModo=local&dkBoot=1&nocache=" + Date.now() + "#locadora/empresa"
+          );
         } catch (e) {
           setMsg("Sem ligação ao servidor local (192.168.1.107). Confira a rede.");
           btn.disabled = false;
